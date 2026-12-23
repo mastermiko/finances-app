@@ -1,0 +1,25 @@
+# osv-scanner reads the whole lockfile, development tools included; production
+# dependencies are also checked by `pnpm audit --prod` (no exception there).
+# Exceptions below concern build/lint tooling only, never shipped to the browser,
+# whose fixed versions are a new major that the tool requiring them does not accept yet.
+# Each one expires: the CI fails again on that date if nothing has changed.
+
+[[IgnoredVulns]]
+id = "GHSA-3g3m-2fjr-6pw4"
+ignoreUntil = 2027-03-31
+reason = "glob 11 required by workbox-build 7.4.1 (vite-plugin-pwa, build only); patterns come from our own config."
+
+[[IgnoredVulns]]
+id = "GHSA-qxr8-q827-836c"
+ignoreUntil = 2027-03-31
+reason = "glob 13 required by the Storybook 10 docgen plugin (component catalogue, dev only)."
+
+[[IgnoredVulns]]
+id = "GHSA-c859-jr93-m5j4"
+ignoreUntil = 2027-03-31
+reason = "minimatch 10 required by typescript-eslint 8 and glob 13 (lint and Storybook, dev only)."
+
+[[IgnoredVulns]]
+id = "GHSA-g3hv-75wg-m249"
+ignoreUntil = 2027-03-31
+reason = "minimatch 10 required by typescript-eslint 8 and glob 13 (lint and Storybook, dev only)."

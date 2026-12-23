@@ -120,6 +120,9 @@ function EntryFormView(): ReactNode {
   const [newTag, setNewTag] = useState('');
   const [moreOpen, setMoreOpen] = useState(false);
   const loaded = useRef(false);
+  // Set while an entry is being saved: a draft save still pending (debounced) must not
+  // write the form back after the save has deleted the draft.
+  const draftBlocked = useRef(false);
 
   // Load the operation to edit, a template, or the saved draft.
   useEffect(() => {
@@ -173,6 +176,7 @@ function EntryFormView(): ReactNode {
   useEffect(() => {
     if (editId || !loaded.current) return;
     const timer = window.setTimeout(() => {
+      if (draftBlocked.current) return;
       if (form.amountText || form.label || form.note)
         void kvSet(DRAFT_KEY, { form, savedAt: new Date().toISOString() });
       else void kvDelete(DRAFT_KEY);
@@ -293,6 +297,7 @@ function EntryFormView(): ReactNode {
       return;
     }
     setSaving(true);
+    draftBlocked.current = true;
     try {
       const before = levelsFor(data.operations, value.period);
       let saved: Operation[] = [];
@@ -390,11 +395,13 @@ function EntryFormView(): ReactNode {
           period: f.period,
         }));
         setDraftRestored(false);
+        draftBlocked.current = false;
         amountRef.current?.focus();
       } else {
         close();
       }
     } catch (error) {
+      draftBlocked.current = false;
       reportError(error, t);
     } finally {
       setSaving(false);
