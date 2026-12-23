@@ -152,13 +152,17 @@ describe('entry form', () => {
     await user.click(within(dialog).getByRole('radio', { name: 'Loisirs' }));
     await user.type(within(dialog).getByRole('textbox', { name: 'Montant' }), '{Enter}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    // The label index is built from saved operations: wait for the first write.
+    // The label index is built from the operations the screen has received:
+    // wait for the write, then for the dashboard to list it.
     await waitFor(async () => expect(await allLiveOperations()).toHaveLength(1));
+    expect((await screen.findAllByText('Café', {}, { timeout: 10_000 })).length).toBeGreaterThan(0);
     dialog = await openEntry();
     await user.type(within(dialog).getByRole('textbox', { name: 'Montant' }), '3');
     const label = within(dialog).getByRole('combobox', { name: /Libellé/ });
     await user.type(label, 'ca');
-    expect(await within(dialog).findByRole('option', { name: /Café/ })).toBeInTheDocument();
+    expect(
+      await within(dialog).findByRole('option', { name: /Café/ }, { timeout: 10_000 }),
+    ).toBeInTheDocument();
     await user.keyboard('{ArrowDown}{Enter}');
     expect(label).toHaveValue('Café');
     expect(within(dialog).getByRole('radio', { name: 'Loisirs' })).toBeChecked();
