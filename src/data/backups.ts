@@ -64,24 +64,29 @@ export async function createBackupFrom(
   data: ExportData,
   reason: BackupReason,
   appVersion: string,
+  schemaVersion: number = SCHEMA_VERSION,
 ): Promise<BackupInfo> {
-  const { text } = await serializeExport(data, appVersion, nowIso());
+  const { text } = await serializeExport(data, appVersion, nowIso(), schemaVersion);
   const gz = gzipSync(strToU8(text), { level: 6 });
   const record: BackupRecord = {
-    id: uuidv7(),
+    // One slot per upgraded version: trying again after a failure replaces it.
+    id: reason === 'migration' ? `migration-v${schemaVersion}` : uuidv7(),
     createdAt: nowIso(),
     reason,
     appVersion,
-    schemaVersion: SCHEMA_VERSION,
+    schemaVersion,
     operationCount: data.operations.length,
     size: gz.byteLength,
     gz,
   };
   const db = getBackupDb();
-  await db.backups.add(record);
-  // Keep the most recent ones only.
-  const all = await db.backups.orderBy('createdAt').primaryKeys();
-  if (all.length > MAX_BACKUPS) await db.backups.bulkDelete(all.slice(0, all.length - MAX_BACKUPS));
+  await db.backups.put(record);
+  // Keep the most recent ones only. A backup taken before an upgrade is never purged.
+  const purgeable = (await db.backups.orderBy('createdAt').toArray())
+    .filter((b) => b.reason !== 'migration')
+    .map((b) => b.id);
+  if (purgeable.length > MAX_BACKUPS)
+    await db.backups.bulkDelete(purgeable.slice(0, purgeable.length - MAX_BACKUPS));
   return withoutPayload(record);
 }
 

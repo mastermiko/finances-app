@@ -13,7 +13,13 @@ export const en: Record<MessageId, string> = {
   'a11y.notifications': 'Notifications',
   'update.available': 'A new version is ready.',
   'update.later': 'Later',
+  'update.export': 'Export first',
   'update.reload': 'Reload',
+  'upgrade.done':
+    'Update complete: {count, plural, =0 {your data is kept} one {# transaction kept} other {# transactions kept}}.',
+  'upgrade.skipped':
+    '{count, plural, one {# damaged item was left as it was} other {# damaged items were left as they were}}.',
+  'upgrade.export': 'Export a copy',
   'notFound.title': 'Page not found',
   'notFound.text': 'This address does not match any screen.',
   'notFound.back': 'Back to the dashboard',
@@ -378,6 +384,8 @@ export const en: Record<MessageId, string> = {
   'import.json.migrated':
     'Backup in format v{from}, converted automatically to the current format.',
   'import.json.checksumOk': 'Checksum verified',
+  'import.json.rejected':
+    '{count, plural, one {# unreadable item will be skipped} other {# unreadable items will be skipped}}; the rest of the file is imported.',
   'import.json.acceptChecksum': 'Import this modified file anyway',
   'import.json.replaceHint':
     'All current data ({count, plural, one {# transaction} other {# transactions}}) is replaced by the backup. An automatic backup is made first.',
@@ -771,8 +779,10 @@ export const en: Record<MessageId, string> = {
   'backups.restoreText':
     'Current data is replaced by the data from {date}. The current state is backed up first.',
   'backups.restored': 'Backup restored.',
+  'backups.deleteTitle': 'Delete this backup?',
+  'backups.deleteText': 'The backup of {date} will be permanently deleted from this browser.',
   'backups.reason.import': 'Before import',
-  'backups.reason.migration': 'Before upgrade',
+  'backups.reason.migration': 'Before an update, never deleted automatically',
   'backups.reason.restore': 'Before restore',
   'backups.reason.reset': 'Before reset',
   'backups.reason.manual': 'Manual',

@@ -10,4 +10,5 @@ export * from './bootstrap';
 export * from './error-log';
 export * from './storage';
 export * from './queries';
+export * from './tabs';
 export { preloadSchemas } from './schemas-loader';

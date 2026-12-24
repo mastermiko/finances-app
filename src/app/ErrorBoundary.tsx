@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { logError, readSnapshot } from '@/data';
+import { logError } from '@/data';
+import { downloadRescueFile } from './BootError';
 
 interface State {
   readonly error: Error | null;
@@ -30,17 +31,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
   private emergencyExport = async (): Promise<void> => {
     this.setState({ exporting: true });
     try {
-      const [data, { serializeExport, exportFileName }] = await Promise.all([
-        readSnapshot(),
-        import('@/io/json/export-json'),
-      ]);
-      const { text } = await serializeExport(data, __APP_VERSION__, new Date().toISOString());
-      const blob = new Blob([text], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = exportFileName(new Date(), 'json');
-      a.click();
+      await downloadRescueFile();
       this.setState({ exported: true });
     } finally {
       this.setState({ exporting: false });
@@ -66,8 +57,8 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
             disabled={this.state.exporting}
           >
             {this.state.exported
-              ? 'Export terminé · Export done'
-              : 'Exporter mes données · Export my data'}
+              ? 'Fichier enregistré · File saved'
+              : 'Télécharger mes données · Download my data'}
           </button>
           <button type="button" onClick={() => window.location.reload()}>
             Recharger · Reload

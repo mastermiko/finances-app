@@ -4,6 +4,7 @@
  * Other tabs are told through a BroadcastChannel.
  */
 import { create } from 'zustand';
+import { mustReload, TAB_CHANNEL, type TabMessage } from '@/data';
 
 interface UpdateState {
   readonly needRefresh: boolean;
@@ -19,12 +20,10 @@ export const useUpdate = create<UpdateState>((set) => ({
   dismiss: () => set({ needRefresh: false, offlineReady: false }),
 }));
 
-const CHANNEL = 'finances-app';
-
 export async function registerServiceWorker(): Promise<void> {
   if (!('serviceWorker' in navigator) || import.meta.env.DEV) return;
   const { registerSW } = await import('virtual:pwa-register');
-  const channel = 'BroadcastChannel' in globalThis ? new BroadcastChannel(CHANNEL) : null;
+  const channel = 'BroadcastChannel' in globalThis ? new BroadcastChannel(TAB_CHANNEL) : null;
   const updateSW = registerSW({
     immediate: true,
     onNeedRefresh() {
@@ -40,9 +39,9 @@ export async function registerServiceWorker(): Promise<void> {
     },
   });
   useUpdate.setState({ update: () => updateSW(true) });
-  channel?.addEventListener('message', (event: MessageEvent<{ type?: string }>) => {
+  channel?.addEventListener('message', (event: MessageEvent<TabMessage>) => {
     if (event.data?.type === 'update-available') useUpdate.setState({ needRefresh: true });
-    if (event.data?.type === 'reload') window.location.reload();
+    if (mustReload(event.data)) window.location.reload();
   });
 }
 
@@ -51,9 +50,4 @@ export function registerServiceWorkerAfterLoad(): void {
   const start = (): void => void registerServiceWorker();
   if (document.readyState === 'complete') start();
   else window.addEventListener('load', start, { once: true });
-}
-
-export function broadcastReload(): void {
-  if ('BroadcastChannel' in globalThis)
-    new BroadcastChannel(CHANNEL).postMessage({ type: 'reload' });
 }

@@ -15,7 +15,13 @@ export const fr = {
   'a11y.notifications': 'Notifications',
   'update.available': 'Une nouvelle version est prête.',
   'update.later': 'Plus tard',
+  'update.export': 'Exporter avant',
   'update.reload': 'Recharger',
+  'upgrade.done':
+    'Mise à jour terminée : {count, plural, =0 {vos données sont conservées} one {# opération conservée} other {# opérations conservées}}.',
+  'upgrade.skipped':
+    '{count, plural, one {# élément abîmé est resté tel quel} other {# éléments abîmés sont restés tels quels}}.',
+  'upgrade.export': 'Exporter une copie',
   'notFound.title': 'Page introuvable',
   'notFound.text': 'Cette adresse ne correspond à aucun écran.',
   'notFound.back': 'Retour au tableau de bord',
@@ -397,6 +403,8 @@ export const fr = {
   'import.json.migrated':
     'Sauvegarde au format v{from}, convertie automatiquement au format actuel.',
   'import.json.checksumOk': 'Somme de contrôle vérifiée',
+  'import.json.rejected':
+    '{count, plural, one {# élément illisible sera ignoré} other {# éléments illisibles seront ignorés}}, le reste du fichier est importé.',
   'import.json.acceptChecksum': 'Importer quand même ce fichier modifié',
   'import.json.replaceHint':
     'Toutes les données actuelles ({count, plural, one {# opération} other {# opérations}}) sont remplacées par celles de la sauvegarde. Une sauvegarde automatique est faite avant.',
@@ -806,8 +814,10 @@ export const fr = {
   'backups.restoreText':
     'Les données actuelles sont remplacées par celles du {date}. L’état actuel est sauvegardé avant.',
   'backups.restored': 'Sauvegarde restaurée.',
+  'backups.deleteTitle': 'Supprimer cette sauvegarde ?',
+  'backups.deleteText': 'La sauvegarde du {date} sera définitivement supprimée de ce navigateur.',
   'backups.reason.import': 'Avant import',
-  'backups.reason.migration': 'Avant mise à niveau',
+  'backups.reason.migration': 'Avant mise à jour, jamais effacée automatiquement',
   'backups.reason.restore': 'Avant restauration',
   'backups.reason.reset': 'Avant réinitialisation',
   'backups.reason.manual': 'Manuelle',

@@ -1,6 +1,14 @@
 import { expect, test } from '@playwright/test';
 import { addExpense, openApp } from './helpers';
 
+test('les opérations sont toujours là après un rechargement', async ({ page }) => {
+  await openApp(page);
+  await addExpense(page, '12', 'Marché', 'Alimentation');
+  await page.reload();
+  await page.goto('#/operations');
+  await expect(page.getByRole('button', { name: /^Marché, −12,00 €/ })).toBeVisible();
+});
+
 test.describe('OP-02 modifier, dupliquer, supprimer', () => {
   test('supprime une seule ligne parmi deux identiques, annulation pendant 10 s', async ({
     page,

@@ -966,6 +966,14 @@ function JsonStep({
             <T id="import.json.migrated" values={{ from: result.fileSchemaVersion }} />
           </p>
         ) : null}
+        {result.rejected.length > 0 ? (
+          <div className={styles.warnBox} role="status">
+            <p>
+              <TriangleAlert aria-hidden="true" />{' '}
+              <T id="import.json.rejected" values={{ count: result.rejected.length }} />
+            </p>
+          </div>
+        ) : null}
         {result.checksumValid ? (
           <Badge tone="ok" icon={<CircleCheck aria-hidden="true" />}>
             <T id="import.json.checksumOk" />

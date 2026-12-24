@@ -165,11 +165,20 @@ export async function restoreOperations(ids: readonly string[]): Promise<void> {
   });
 }
 
-/** Permanently removes trashed operations older than the retention period. */
+/**
+ * Permanently removes trashed operations older than the retention period. The range
+ * has a lower bound on purpose: in private browsing, Safari answers "everything" to an
+ * index query with only an upper bound, live operations included. The filter repeats
+ * the condition, because a mistake here cannot be undone.
+ */
 export async function purgeTrash(retentionDays = TRASH_RETENTION_DAYS): Promise<number> {
   const db = getDb();
   const limit = new Date(Date.parse(nowIso()) - retentionDays * 86_400_000).toISOString();
-  return db.operations.where('deletedAt').below(limit).delete();
+  return db.operations
+    .where('deletedAt')
+    .between('', limit, false, false)
+    .filter((op) => typeof op.deletedAt === 'string' && op.deletedAt < limit)
+    .delete();
 }
 
 export async function emptyTrash(): Promise<number> {

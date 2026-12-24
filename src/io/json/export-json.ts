@@ -6,10 +6,12 @@
 import {
   EXPORT_FORMAT,
   SCHEMA_VERSION,
+  SNAPSHOT_TABLES,
   migrateData,
   MigrationError,
   type ExportData,
   type ExportEnvelope,
+  type SnapshotTable,
 } from '@/domain/model';
 import { exportDataSchema, exportEnvelopeHeaderSchema } from '@/domain/model/schemas';
 import { canonicalJson, sha256Hex } from '../checksum';
@@ -78,12 +80,14 @@ export async function serializeExport(
   data: ExportData,
   appVersion: string,
   exportedAt: string,
+  /** Version of the data itself: a backup taken before a migration is still in the old format. */
+  schemaVersion: number = SCHEMA_VERSION,
 ): Promise<SerializedExport> {
   const normalized = normalizeExportData(data);
   const sections = canonicalSections(normalized);
   const envelope: ExportEnvelope = {
     format: EXPORT_FORMAT,
-    schemaVersion: SCHEMA_VERSION,
+    schemaVersion,
     appVersion,
     exportedAt,
     checksum: `sha256-${await sha256Hex(canonicalDataText(sections))}`,
@@ -140,6 +144,8 @@ export type JsonImportResult =
       readonly exportedAt: string;
       readonly migrated: boolean;
       readonly checksumValid: boolean;
+      /** Records left out because they are damaged (the rest of the file is kept). */
+      readonly rejected: readonly RejectedRecord[];
     }
   | { readonly ok: false; readonly issue: JsonImportIssue };
 
@@ -174,19 +180,74 @@ export async function parseExportJson(text: string): Promise<JsonImportResult> {
     return { ok: false, issue: { code: 'migrationFailed', fileVersion: schemaVersion } };
   }
   const parsed = exportDataSchema.safeParse(migratedData);
-  if (!parsed.success) {
-    const issues = parsed.error.issues.slice(0, 20).map((i) => `${i.path.join('.')}: ${i.message}`);
-    return { ok: false, issue: { code: 'invalidData', issues } };
+  let data: ExportData;
+  let rejected: readonly RejectedRecord[] = [];
+  if (parsed.success) {
+    data = parsed.data;
+  } else {
+    // One damaged record must not make a whole backup unreadable: keep the others.
+    const salvaged = salvageExportData(migratedData);
+    if (!salvaged) {
+      const issues = parsed.error.issues
+        .slice(0, 20)
+        .map((i) => `${i.path.join('.')}: ${i.message}`);
+      return { ok: false, issue: { code: 'invalidData', issues } };
+    }
+    data = salvaged.data;
+    rejected = salvaged.rejected;
   }
   return {
     ok: true,
-    data: normalizeExportData(parsed.data),
+    data: normalizeExportData(data),
     fileSchemaVersion: schemaVersion,
     fileAppVersion: appVersion,
     exportedAt,
     migrated: schemaVersion !== SCHEMA_VERSION,
     checksumValid,
+    rejected,
   };
+}
+
+export interface RejectedRecord {
+  readonly table: SnapshotTable;
+  readonly id: string;
+  readonly issue: string;
+}
+
+/**
+ * Validates a snapshot record by record and leaves the damaged ones out. Returns
+ * null when the settings or a whole table are unusable: the file is not a backup.
+ */
+export function salvageExportData(
+  raw: Readonly<Record<string, unknown>>,
+): { data: ExportData; rejected: RejectedRecord[] } | null {
+  const settings = exportDataSchema.shape.settings.safeParse(raw.settings);
+  if (!settings.success) return null;
+  const rejected: RejectedRecord[] = [];
+  const tables: Record<string, unknown[]> = {};
+  for (const table of SNAPSHOT_TABLES) {
+    const list = raw[table];
+    if (!Array.isArray(list)) return null;
+    const schema = exportDataSchema.shape[table].element;
+    tables[table] = [];
+    for (const item of list as unknown[]) {
+      const result = schema.safeParse(item);
+      if (result.success) {
+        tables[table].push(result.data);
+        continue;
+      }
+      const issue = result.error.issues[0];
+      const id = (item as { id?: unknown } | null)?.id;
+      rejected.push({
+        table,
+        id: typeof id === 'string' ? id : '',
+        issue: issue ? `${issue.path.join('.')}: ${issue.message}` : '',
+      });
+    }
+  }
+  // Not one readable operation out of several: this is another kind of file.
+  if ((raw.operations as unknown[]).length > 0 && tables.operations?.length === 0) return null;
+  return { data: { ...tables, settings: settings.data } as unknown as ExportData, rejected };
 }
 
 /**

@@ -23,6 +23,7 @@ export default function BackupsSettings(): ReactNode {
   const fmt = useFormat();
   const [backups, setBackups] = useState<BackupInfo[]>([]);
   const [restoring, setRestoring] = useState<BackupInfo | null>(null);
+  const [deleting, setDeleting] = useState<BackupInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const refresh = useCallback(() => void listBackups().then(setBackups), []);
   useEffect(refresh, [refresh]);
@@ -85,7 +86,7 @@ export default function BackupsSettings(): ReactNode {
                   <IconButton
                     label={t('common.delete')}
                     icon={<Trash2 />}
-                    onClick={() => void deleteBackup(b.id).then(refresh)}
+                    onClick={() => setDeleting(b)}
                   />
                 </span>
               </li>
@@ -124,6 +125,26 @@ export default function BackupsSettings(): ReactNode {
           <T
             id="backups.restoreText"
             values={{ date: restoring ? fmt.dateTime(restoring.createdAt) : '' }}
+          />
+        </p>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+        title={<T id="backups.deleteTitle" />}
+        confirmLabel={<T id="common.delete" />}
+        onConfirm={() => {
+          if (!deleting) return;
+          void deleteBackup(deleting.id).then(() => {
+            setDeleting(null);
+            refresh();
+          });
+        }}
+      >
+        <p>
+          <T
+            id="backups.deleteText"
+            values={{ date: deleting ? fmt.dateTime(deleting.createdAt) : '' }}
           />
         </p>
       </ConfirmDialog>

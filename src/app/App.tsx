@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { RouterProvider } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import type { AppLocale } from '@/domain/model';
+import { SCHEMA_VERSION, type AppLocale } from '@/domain/model';
 import {
   BootstrapError,
   detectLocale,
@@ -11,20 +11,20 @@ import {
   queries,
   requestPersistence,
   runRecurrences,
+  type InitializeOptions,
 } from '@/data';
 import { FormatProvider, I18nProvider, loadCatalog } from '@/i18n';
 import { Skeleton } from '@/ui';
 import { DataProvider } from '@/features/shared/app-data';
+import { BootError, type BootErrorCode } from './BootError';
 import styles from './Layout.module.css';
 import { ErrorBoundary } from './ErrorBoundary';
 import { createAppRouter, type AppRouter } from './router';
+import { useUpgradeNotice } from './upgrade-notice';
 
 const APP_VERSION = __APP_VERSION__;
 
-type Boot =
-  | { state: 'loading' }
-  | { state: 'ready' }
-  | { state: 'error'; code: 'dataTooNew' | 'migrationFailed' | 'unavailable' };
+type Boot = { state: 'loading' } | { state: 'ready' } | { state: 'error'; code: BootErrorCode };
 
 export function Loading(): ReactNode {
   return (
@@ -50,6 +50,7 @@ function useDocumentSettings(locale: AppLocale, theme: string): void {
 
 export function Shell({ router: injected }: { router?: AppRouter }): ReactNode {
   const settings = useLiveQuery(queries.settings);
+  const meta = useLiveQuery(queries.meta);
   const locale: AppLocale = settings?.locale ?? 'fr-FR';
   useDocumentSettings(locale, settings?.theme ?? 'system');
   const router = useMemo(() => injected ?? createAppRouter(), [injected]);
@@ -61,6 +62,8 @@ export function Shell({ router: injected }: { router?: AppRouter }): ReactNode {
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, []);
+  // Another tab upgraded the data: this one must stop writing in the old format.
+  if (meta && meta.schemaVersion > SCHEMA_VERSION) return <BootError code="dataTooNew" />;
   return (
     <I18nProvider locale={locale}>
       <FormatProvider
@@ -77,23 +80,22 @@ export function Shell({ router: injected }: { router?: AppRouter }): ReactNode {
   );
 }
 
+async function start(options: InitializeOptions): Promise<void> {
+  const detected = detectLocale(navigator.languages ?? [navigator.language]);
+  // Catalogue and database open in parallel (getSettings opens IndexedDB).
+  const [messages, stored] = await Promise.all([loadCatalog(detected), getSettings()]);
+  const result = await initialize(APP_VERSION, detected, messages['account.default'], options);
+  // Load the chosen language before the first render (no flash of French).
+  if (stored && stored.locale !== detected) await loadCatalog(stored.locale);
+  if (result.upgrade) useUpgradeNotice.getState().show(result.upgrade);
+  if (result.firstLaunch) void requestPersistence();
+}
+
 export function App(): ReactNode {
   const [boot, setBoot] = useState<Boot>({ state: 'loading' });
-  useEffect(() => {
-    const boot = async (): Promise<{ firstLaunch: boolean }> => {
-      const detected = detectLocale(navigator.languages ?? [navigator.language]);
-      // Catalogue and database open in parallel (getSettings opens IndexedDB).
-      const [messages, stored] = await Promise.all([loadCatalog(detected), getSettings()]);
-      const result = await initialize(APP_VERSION, detected, messages['account.default']);
-      // Load the chosen language before the first render (no flash of French).
-      if (stored && stored.locale !== detected) await loadCatalog(stored.locale);
-      return result;
-    };
-    boot()
-      .then((result) => {
-        setBoot({ state: 'ready' });
-        if (result.firstLaunch) void requestPersistence();
-      })
+  const launch = useCallback((options: InitializeOptions = {}): void => {
+    start(options)
+      .then(() => setBoot({ state: 'ready' }))
       .catch((error: unknown) => {
         void logError(error, 'bootstrap', APP_VERSION);
         setBoot({
@@ -102,48 +104,23 @@ export function App(): ReactNode {
         });
       });
   }, []);
+  useEffect(() => launch(), [launch]);
 
   if (boot.state === 'loading') return <Loading />;
-  if (boot.state === 'error') return <BootError code={boot.code} />;
+  if (boot.state === 'error') {
+    return (
+      <BootError
+        code={boot.code}
+        onContinue={() => {
+          setBoot({ state: 'loading' });
+          launch({ skipBackup: true });
+        }}
+      />
+    );
+  }
   return (
     <ErrorBoundary>
       <Shell />
     </ErrorBoundary>
   );
-}
-
-/** Start-up failure (before i18n is available): bilingual inline text. */
-function BootError({
-  code,
-}: {
-  code: 'dataTooNew' | 'migrationFailed' | 'unavailable';
-}): ReactNode {
-  /* eslint-disable local/no-jsx-text */
-  const text = {
-    dataTooNew: [
-      'Vos données ont été enregistrées par une version plus récente de l’application. Rechargez la page pour obtenir la mise à jour.',
-      'Your data was saved by a newer version of the app. Reload to get the update.',
-    ],
-    migrationFailed: [
-      'La mise à niveau de vos données a échoué. Elles sont restées dans leur état précédent et une sauvegarde a été créée. Rechargez la page ou installez la version précédente.',
-      'Upgrading your data failed. It was left unchanged and a backup was created. Reload or reinstall the previous version.',
-    ],
-    unavailable: [
-      'Le stockage du navigateur est indisponible (navigation privée ou stockage bloqué). Autorisez le stockage pour ce site puis rechargez.',
-      'Browser storage is unavailable (private mode or blocked storage). Allow storage for this site and reload.',
-    ],
-  }[code];
-  return (
-    <main className="fatal">
-      <h1>Finances</h1>
-      <p lang="fr">{text[0]}</p>
-      <p lang="en">{text[1]}</p>
-      <p className="fatal-actions">
-        <button type="button" onClick={() => window.location.reload()}>
-          Recharger · Reload
-        </button>
-      </p>
-    </main>
-  );
-  /* eslint-enable local/no-jsx-text */
 }

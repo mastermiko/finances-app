@@ -2,6 +2,25 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions : [SemVer](https://semver.org/lang/fr/). Les entrées suivantes sont générées par Changesets.
 
+## 1.1.0 — 2026-12-24
+
+Prépare la version 2 : une mise à jour ne peut plus faire perdre de données. Le format des données ne change pas.
+
+### Ajouté
+
+- « Télécharger mes données » sur l’écran d’échec au démarrage : lecture directe du navigateur, sans mise à jour préalable.
+- « Exporter avant » dans le bandeau de nouvelle version.
+- Un onglet resté dans une version plus ancienne que les données s’arrête et demande de recharger.
+- Confirmation avant de supprimer une sauvegarde locale.
+
+### Corrigé
+
+- Safari en navigation privée : recharger la page effaçait les opérations saisies.
+- La mise à jour des données et leur numéro de version sont écrits en une seule fois, sans jamais réécrire les opérations.
+- Un élément abîmé ne bloque plus la mise à jour, ni la restauration d’une sauvegarde.
+- Stockage plein : le message donne la vraie cause et permet de continuer après téléchargement.
+- La sauvegarde faite avant une mise à jour garde son format d’origine et n’est plus effacée par les suivantes.
+
 ## 1.0.0 — 2026-10-23
 
 Première version publique.
