@@ -2,6 +2,31 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions : [SemVer](https://semver.org/lang/fr/). Les entrées suivantes sont générées par Changesets.
 
+## 2.0.0 — 2026-12-24
+
+L’écran d’accueil répond à une question : que reste-t-il à dépenser ce mois-ci ? Les données de la version 1 sont reprises telles quelles, sans export préalable.
+
+### Ajouté
+
+- **Charges fixes** : un nom, un montant, une catégorie, aucune date à donner. Elles reviennent chaque mois, se cochent en un geste et peuvent recevoir une date après coup. Montant variable demandé au moment de cocher, mois ignoré, arrêt et reprise, revenus fixes, épargne vers un autre compte.
+- **Reste à dépenser** : revenus moins charges fixes (payées ou non) moins autres dépenses, avec le détail du calcul, le montant par jour et, au choix, le reste du mois précédent.
+- Une dépense saisie ou importée qui correspond à une charge la coche au lieu d’être comptée deux fois.
+- Propositions tirées des habitudes : une dépense retrouvée trois mois de suite peut devenir une charge fixe.
+- Premier lancement en trois questions, ou avec des exemples qui s’effacent sans toucher aux saisies.
+- Pavé de calcul sur écran tactile, « Il restera … à dépenser » pendant la saisie.
+
+### Modifié
+
+- Interface redessinée : quatre écrans et le bouton d’ajout dans la barre du bas, nouvelles polices servies par l’application, thème sombre revu.
+- Les budgets deviennent des **plafonds** facultatifs, affichés d’office pour ceux qui en avaient.
+- Opérations : les plus récentes d’abord, charges fixes repliées sur une ligne, virement sur une seule ligne.
+- Le relevé CSV de n’importe quelle banque est reconnu par ses colonnes ; un fichier de tableur ou un autre format de relevé reçoit la marche à suivre.
+- Format de sauvegarde en version 2 ; les fichiers de la version 1 restent lisibles.
+
+### Retiré
+
+- Import `.xlsm`, `.xlsx`, `.ofx`, `.qif` et export `.xlsx` : le CSV et le JSON les remplacent. Les opérations déjà importées sont conservées.
+
 ## 1.1.0 — 2026-12-24
 
 Prépare la version 2 : une mise à jour ne peut plus faire perdre de données. Le format des données ne change pas.

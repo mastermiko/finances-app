@@ -1,16 +1,11 @@
 /**
- * Repositories of the reference entities: categories, accounts, budgets, tags,
- * rules, recurrences and goals.
+ * Repositories of the reference entities: categories, accounts, caps, tags, rules
+ * and goals. Fixed charges have their own module (./charges.ts).
  */
 import { uuidv7 } from '@/domain/common/uuid';
 import { wouldCreateCycle } from '@/domain/categories/categories';
 import { copyBudgets } from '@/domain/budgets/budgets';
-import {
-  generateOccurrences,
-  nextOccurrenceAfter,
-  parseRRule,
-} from '@/domain/recurrences/recurrences';
-import { addPeriods, periodBounds, periodOfDate, type Period } from '@/domain/common/civil-date';
+import { type Period } from '@/domain/common/civil-date';
 import { applyRules, patchIsEmpty } from '@/domain/rules/rules';
 import {
   type Account,
@@ -23,9 +18,8 @@ import {
   type Tag,
 } from '@/domain/model';
 import { loadSchemas } from '../schemas-loader';
-import { nowIso, today } from '../clock';
+import { nowIso } from '../clock';
 import { getDb } from '../db';
-import { requireSettings } from './settings';
 
 type Draft<T> = Omit<T, 'id' | 'createdAt' | 'updatedAt'>;
 
@@ -394,120 +388,6 @@ export async function applyRulesToOperations(
     }
     await db.operations.bulkPut(after);
     return before;
-  });
-}
-
-// ---------------------------------------------------------------------------
-// Recurrences
-
-export async function saveRecurrence(
-  draft: Omit<Draft<Recurrence>, 'nextDate'> & { id?: string },
-): Promise<Recurrence> {
-  const { recurrenceSchema } = await loadSchemas();
-  const db = getDb();
-  const stamp = nowIso();
-  const existing = draft.id ? await db.recurrences.get(draft.id) : undefined;
-  const parsed = parseRRule(draft.rule);
-  if (!parsed.ok) throw new Error(`Invalid rule: ${parsed.error}`);
-  const ruleChanged =
-    !existing || existing.rule !== draft.rule || existing.dtstart !== draft.dtstart;
-  const nextDate = ruleChanged
-    ? nextOccurrenceAfter(parsed.rule, draft.dtstart, null)
-    : (existing?.nextDate ?? null);
-  const rec = recurrenceSchema.parse({
-    ...existing,
-    ...draft,
-    id: existing?.id ?? uuidv7(),
-    nextDate,
-    createdAt: existing?.createdAt ?? stamp,
-    updatedAt: stamp,
-  });
-  await db.transaction('rw', db.recurrences, db.operations, async () => {
-    if (existing && ruleChanged) {
-      // Regenerate: drop planned occurrences not yet confirmed.
-      await db.operations
-        .where('recurrenceId')
-        .equals(existing.id)
-        .filter((o) => o.status === 'planned')
-        .delete();
-    }
-    await db.recurrences.put(rec);
-  });
-  return rec;
-}
-
-export async function deleteRecurrence(id: string, deletePlanned: boolean): Promise<void> {
-  const db = getDb();
-  await db.transaction('rw', db.recurrences, db.operations, async () => {
-    if (deletePlanned) {
-      await db.operations
-        .where('recurrenceId')
-        .equals(id)
-        .filter((o) => o.status === 'planned')
-        .delete();
-    }
-    await db.recurrences.delete(id);
-  });
-}
-
-/**
- * Generates due occurrences of every active recurrence up to the end of the next
- * budget period, and confirms auto-confirmed occurrences whose date is reached.
- * Idempotent: occurrences are keyed by (recurrenceId, date or period).
- */
-export async function runRecurrences(): Promise<number> {
-  const db = getDb();
-  // Most launches have nothing to do: skip loading the validation code then.
-  if ((await db.recurrences.count()) === 0) return 0;
-  const { operationSchema } = await loadSchemas();
-  const settings = await requireSettings();
-  const day = today();
-  const currentPeriod = periodOfDate(day, settings.budgetMonthStartDay);
-  const horizon = periodBounds(addPeriods(currentPeriod, 1), settings.budgetMonthStartDay).end;
-  return db.transaction('rw', db.recurrences, db.operations, async () => {
-    const recurrences = await db.recurrences
-      .filter((r) => r.active && r.nextDate !== null && r.nextDate <= horizon)
-      .toArray();
-    let created = 0;
-    const stamp = nowIso();
-    for (const rec of recurrences) {
-      const existing = await db.operations.where('recurrenceId').equals(rec.id).toArray();
-      const keys = new Set(
-        existing.map((o) => o.recurrenceKey).filter((k): k is string => k !== null),
-      );
-      const result = generateOccurrences(
-        rec,
-        horizon,
-        day,
-        settings.budgetMonthStartDay,
-        stamp,
-        keys,
-      );
-      const valid = result.operations.map((o) => operationSchema.parse(o));
-      if (valid.length > 0) await db.operations.bulkAdd(valid);
-      created += valid.length;
-      await db.recurrences.put({ ...rec, nextDate: result.nextDate, updatedAt: stamp });
-    }
-    // Auto-confirm reached occurrences
-    const autoIds = new Set(
-      (await db.recurrences.filter((r) => r.autoConfirm).toArray()).map((r) => r.id),
-    );
-    if (autoIds.size > 0) {
-      await db.operations
-        .where('recurrenceId')
-        .anyOf([...autoIds])
-        .filter(
-          (o) =>
-            o.status === 'planned' &&
-            o.deletedAt === null &&
-            (o.date === null ? o.period <= currentPeriod : o.date <= day),
-        )
-        .modify((o: Operation) => {
-          o.status = 'cleared';
-          o.updatedAt = stamp;
-        });
-    }
-    return created;
   });
 }
 

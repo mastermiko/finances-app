@@ -109,6 +109,9 @@ describe('generation', () => {
     rule: 'FREQ=MONTHLY;INTERVAL=1',
     dtstart: '2026-09-05',
     undated: false,
+    variableAmount: false,
+    skippedPeriods: [],
+    settleAtPeriodEnd: false,
     nextDate: '2026-09-05',
     autoConfirm: false,
     active: true,
@@ -146,6 +149,18 @@ describe('generation', () => {
       ['2026-10-05', 'cleared'],
       ['2026-11-05', 'planned'],
     ]);
+  });
+
+  it('leaves skipped months out', () => {
+    const r = generateOccurrences(
+      { ...base, skippedPeriods: ['2026-10'] },
+      '2026-11-30',
+      '2026-10-23',
+      1,
+      '',
+      new Set(),
+    );
+    expect(r.operations.map((o) => o.period)).toEqual(['2026-09', '2026-11']);
   });
 
   it('undated charges are keyed by budget period', () => {

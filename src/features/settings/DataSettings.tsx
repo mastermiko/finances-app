@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { Download, FileJson, FileLock, FileSpreadsheet, FileUp, Undo2 } from 'lucide-react';
+import { Download, FileJson, FileLock, FileUp, Undo2 } from 'lucide-react';
 import { createOperationPredicate } from '@/domain/operations/operations';
 import { MIN_PASSWORD_LENGTH, passwordStrength } from '@/io/crypto/encryption';
 import { undoImport } from '@/data';
@@ -188,17 +188,8 @@ export default function DataSettings(): ReactNode {
           </Field>
         </div>
         <div className={styles.actions}>
-          <Button
-            icon={<Download />}
-            onClick={() => void exportOperations('csv', selection(), data, t)}
-          >
+          <Button icon={<Download />} onClick={() => void exportOperations(selection(), data, t)}>
             <T id="data.exportCsv" />
-          </Button>
-          <Button
-            icon={<FileSpreadsheet />}
-            onClick={() => void exportOperations('xlsx', selection(), data, t)}
-          >
-            <T id="data.exportXlsx" />
           </Button>
         </div>
       </Section>

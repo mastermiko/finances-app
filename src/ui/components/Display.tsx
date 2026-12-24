@@ -1,44 +1,31 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import {
-  ArrowDownRight,
-  ArrowLeftRight,
-  ArrowUpRight,
-  ChevronLeft,
-  ChevronRight,
-  Info,
-} from 'lucide-react';
-import { IconButton } from './Button';
+import { ChevronDown, ChevronLeft, ChevronRight, Info } from 'lucide-react';
+import { Button, IconButton } from './Button';
+import { Dialog } from './Dialog';
 import styles from './Display.module.css';
 
-/** Signed amount with icon: the sign and the arrow carry the meaning, not colour alone. */
+/** Amount already formatted (see `fmt.amount`). A "+" marks what comes in; expenses are plain. */
 export function Amount({
   minor,
   formatted,
   kind,
   planned = false,
-  showIcon = true,
   className,
-  srLabel,
 }: {
   readonly minor: number;
   readonly formatted: string;
   readonly kind?: 'expense' | 'income' | 'transfer';
   readonly planned?: boolean;
-  readonly showIcon?: boolean;
   readonly className?: string | undefined;
-  readonly srLabel?: string;
 }): ReactNode {
   const tone = kind === 'transfer' ? 'transfer' : minor > 0 ? 'income' : 'expense';
-  const Icon = kind === 'transfer' ? ArrowLeftRight : minor > 0 ? ArrowUpRight : ArrowDownRight;
   return (
     <span
       className={[styles.amount, styles[tone], planned ? styles.planned : '', className ?? ''].join(
         ' ',
       )}
     >
-      {showIcon && minor !== 0 ? <Icon aria-hidden="true" /> : null}
-      <span aria-hidden={srLabel ? true : undefined}>{formatted}</span>
-      {srLabel ? <span className="visually-hidden">{srLabel}</span> : null}
+      {formatted}
     </span>
   );
 }
@@ -226,98 +213,124 @@ export function Section({
   );
 }
 
-export interface TabItem<T extends string> {
-  readonly value: T;
-  readonly label: ReactNode;
+export interface MonthTitleProps {
+  /** Name of the screen, for screen readers: several screens are titled by their month. */
+  readonly page?: string;
+  /** Selected month, "YYYY-MM". */
+  readonly period: string;
+  /** Month of today, marked in the grid. */
+  readonly current: string;
+  readonly onChange: (period: string) => void;
+  readonly format: (period: string) => string;
+  /** Short month name alone, for the grid. */
+  readonly monthName: (month: number) => string;
+  readonly labels: {
+    readonly choose: string;
+    readonly previous: string;
+    readonly next: string;
+    readonly previousYear: string;
+    readonly nextYear: string;
+    readonly today: string;
+    readonly close: string;
+  };
+  readonly headingLevel?: 1 | 2;
 }
 
-/** Tabs that drive navigation state (roving focus with arrow keys). */
-export function Tabs<T extends string>({
-  label,
-  items,
-  value,
+const shift = (period: string, by: number): string => {
+  const index = Number(period.slice(0, 4)) * 12 + Number(period.slice(5)) - 1 + by;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+};
+
+/** Title of a monthly screen: the month itself, which opens the month picker. */
+export function MonthTitle({
+  page,
+  period,
+  current,
   onChange,
-  idPrefix,
-}: {
-  readonly label: string;
-  readonly items: readonly TabItem<T>[];
-  readonly value: T;
-  readonly onChange: (value: T) => void;
-  readonly idPrefix: string;
-}): ReactNode {
-  const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  return (
-    <div role="tablist" aria-label={label} className={styles.tabs}>
-      {items.map((item, i) => (
-        <button
-          key={item.value}
-          ref={(el) => {
-            refs.current[i] = el;
-          }}
-          type="button"
-          role="tab"
-          id={`${idPrefix}-tab-${item.value}`}
-          aria-controls={`${idPrefix}-panel`}
-          aria-selected={item.value === value}
-          tabIndex={item.value === value ? 0 : -1}
-          className={styles.tab}
-          onClick={() => onChange(item.value)}
-          onKeyDown={(e) => {
-            const delta = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-            if (delta === 0) return;
-            e.preventDefault();
-            const next = (i + delta + items.length) % items.length;
-            const target = items[next];
-            if (target) {
-              onChange(target.value);
-              refs.current[next]?.focus();
-            }
-          }}
-        >
-          {item.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/** Previous / next month control; also supports horizontal swipe on its parent through `onSwipe`. */
-export function MonthSwitcher({
-  label,
-  previousLabel,
-  nextLabel,
-  onPrevious,
-  onNext,
-  onLabelClick,
-  labelHint,
-}: {
-  readonly label: string;
-  readonly previousLabel: string;
-  readonly nextLabel: string;
-  readonly onPrevious: () => void;
-  readonly onNext: () => void;
-  readonly onLabelClick?: () => void;
-  readonly labelHint?: string;
-}): ReactNode {
+  format,
+  monthName,
+  labels,
+  headingLevel = 1,
+}: MonthTitleProps): ReactNode {
+  const [open, setOpen] = useState(false);
+  const [year, setYear] = useState(Number(period.slice(0, 4)));
+  const Heading = headingLevel === 1 ? 'h1' : 'h2';
+  const pick = (p: string): void => {
+    setOpen(false);
+    onChange(p);
+  };
   return (
     <div className={styles.month}>
-      <IconButton label={previousLabel} icon={<ChevronLeft />} onClick={onPrevious} />
-      {onLabelClick ? (
+      <Heading className={styles.monthHeading}>
+        {page ? <span className="visually-hidden">{page} </span> : null}
         <button
           type="button"
-          className={styles.monthLabelButton}
-          onClick={onLabelClick}
-          title={labelHint}
-          aria-live="polite"
+          className={styles.monthButton}
+          aria-haspopup="dialog"
+          title={labels.choose}
+          onClick={() => {
+            setYear(Number(period.slice(0, 4)));
+            setOpen(true);
+          }}
         >
-          {label}
+          <span aria-live="polite">{format(period)}</span>
+          <ChevronDown aria-hidden="true" />
         </button>
-      ) : (
-        <span className={styles.monthLabel} aria-live="polite">
-          {label}
-        </span>
-      )}
-      <IconButton label={nextLabel} icon={<ChevronRight />} onClick={onNext} />
+      </Heading>
+      <span className={styles.monthArrows}>
+        <IconButton
+          label={labels.previous}
+          icon={<ChevronLeft />}
+          onClick={() => onChange(shift(period, -1))}
+        />
+        <IconButton
+          label={labels.next}
+          icon={<ChevronRight />}
+          onClick={() => onChange(shift(period, 1))}
+        />
+      </span>
+      <Dialog
+        open={open}
+        onClose={() => setOpen(false)}
+        size="sm"
+        title={labels.choose}
+        closeLabel={labels.close}
+      >
+        <div className={styles.monthYear}>
+          <IconButton
+            label={labels.previousYear}
+            icon={<ChevronLeft />}
+            onClick={() => setYear((y) => y - 1)}
+          />
+          <strong aria-live="polite">{year}</strong>
+          <IconButton
+            label={labels.nextYear}
+            icon={<ChevronRight />}
+            onClick={() => setYear((y) => y + 1)}
+          />
+        </div>
+        <div className={styles.monthGrid}>
+          {Array.from({ length: 12 }, (_, i) => {
+            const p = `${year}-${String(i + 1).padStart(2, '0')}`;
+            return (
+              <button
+                key={p}
+                type="button"
+                className={styles.monthCell}
+                aria-pressed={p === period}
+                aria-current={p === current ? 'date' : undefined}
+                aria-label={format(p)}
+                onClick={() => pick(p)}
+              >
+                {monthName(i + 1)}
+              </button>
+            );
+          })}
+        </div>
+        <Button block onClick={() => pick(current)}>
+          {labels.today}
+        </Button>
+      </Dialog>
     </div>
   );
 }

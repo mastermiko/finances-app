@@ -1,9 +1,8 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { Copy, MoreVertical, Pencil, Trash2 } from 'lucide-react';
 import type { Operation } from '@/domain/model';
 import { T, useT } from '@/i18n';
 import { useFormat } from '@/i18n/format';
-import { Amount, Badge, CategoryIcon, IconButton, Menu } from '@/ui';
+import { Amount, Badge, ColorSwatch } from '@/ui';
 import { useAppData } from '../shared/app-data';
 import styles from './OperationRow.module.css';
 
@@ -11,6 +10,8 @@ const SWIPE_THRESHOLD = 96;
 
 export interface OperationRowProps {
   readonly op: Operation;
+  /** Other half of the transfer, when this line stands for both. */
+  readonly peer?: Operation | undefined;
   readonly selected?: boolean;
   readonly selectable?: boolean;
   readonly checked?: boolean;
@@ -21,12 +22,11 @@ export interface OperationRowProps {
   readonly onDelete: (op: Operation) => void;
   readonly showDate?: boolean;
   readonly swipe?: boolean;
-  readonly posinset?: number;
-  readonly setsize?: number;
 }
 
 export function OperationRow({
   op,
+  peer,
   selected = false,
   selectable = false,
   checked = false,
@@ -41,19 +41,53 @@ export function OperationRow({
   const t = useT();
   const fmt = useFormat();
   const { categoriesById, accountsById, tagsById, accounts, operations } = useAppData();
+  const accountName = (id: string | undefined): string => accountsById.get(id ?? '')?.name ?? '';
   const category = op.categoryId ? categoriesById.get(op.categoryId) : undefined;
   const counterpart =
-    op.transferGroupId !== null
+    peer ??
+    (op.transferGroupId !== null && !op.label
       ? operations.find((o) => o.transferGroupId === op.transferGroupId && o.id !== op.id)
-      : undefined;
+      : undefined);
   const title =
     op.label ||
     (op.kind === 'transfer'
       ? t('operation.transferTo', {
-          account: accountsById.get(counterpart?.accountId ?? '')?.name ?? '',
+          account: accountName(counterpart?.accountId),
         })
       : (category?.name ?? ''));
-  const amountText = fmt.money(op.amountMinor);
+  // Both halves on one line: money that moved, neither earned nor spent.
+  const amountText = peer
+    ? fmt.money(op.amountMinor, { sign: 'never' })
+    : fmt.amount(op.amountMinor, op.kind);
+  const meta = [
+    showDate ? (
+      <span key="date">{op.date ? fmt.date(op.date) : t('operation.undated')}</span>
+    ) : null,
+    peer ? (
+      <span key="acc">
+        {t('operation.fromTo', {
+          from: accountName(op.accountId),
+          to: accountName(peer.accountId),
+        })}
+      </span>
+    ) : accounts.length > 1 ? (
+      <span key="acc">{accountName(op.accountId)}</span>
+    ) : null,
+    op.status === 'planned' ? (
+      <Badge key="planned" tone="accent">
+        <T id={op.recurrenceId ? 'status.due' : 'operation.planned'} />
+      </Badge>
+    ) : null,
+    op.kind === 'expense' && op.amountMinor > 0 ? (
+      <Badge key="refund" tone="ok">
+        <T id="operation.refund" />
+      </Badge>
+    ) : null,
+    ...op.tagIds.map((id) => {
+      const tag = tagsById.get(id);
+      return tag ? <Badge key={id}>{`#${tag.name}`}</Badge> : null;
+    }),
+  ].filter((x) => x !== null);
   const [offset, setOffset] = useState(0);
   const start = useRef<{ x: number; y: number; active: boolean } | null>(null);
 
@@ -113,33 +147,12 @@ export function OperationRow({
           }
         }}
       />
-      {category ? (
-        <CategoryIcon icon={category.icon} color={category.color} />
-      ) : (
-        <CategoryIcon icon={op.kind === 'transfer' ? 'repeat' : 'tag'} color="#5f6b75" />
-      )}
-      <div className={styles.main}>
+      <ColorSwatch color={category?.color ?? '#7c86a6'} />
+      <span className={styles.main}>
         <span className={styles.label}>{title}</span>
-        <span className={styles.meta}>
-          {showDate ? <span>{op.date ? fmt.date(op.date) : t('operation.undated')}</span> : null}
-          {op.label && category ? <span>{category.name}</span> : null}
-          {accounts.length > 1 ? <span>{accountsById.get(op.accountId)?.name}</span> : null}
-          {op.status === 'planned' ? (
-            <Badge tone="accent">
-              <T id="operation.planned" />
-            </Badge>
-          ) : null}
-          {op.kind === 'expense' && op.amountMinor > 0 ? (
-            <Badge tone="ok">
-              <T id="operation.refund" />
-            </Badge>
-          ) : null}
-          {op.tagIds.map((id) => {
-            const tag = tagsById.get(id);
-            return tag ? <Badge key={id}>{`#${tag.name}`}</Badge> : null;
-          })}
-        </span>
-      </div>
+        {op.label && category ? <span className={styles.category}>{category.name}</span> : null}
+        {meta.length > 0 ? <span className={styles.meta}>{meta}</span> : null}
+      </span>
       <Amount
         minor={op.amountMinor}
         formatted={amountText}
@@ -147,38 +160,6 @@ export function OperationRow({
         planned={op.status === 'planned'}
         className={styles.amount}
       />
-      <span className={styles.menu}>
-        <Menu
-          items={[
-            {
-              id: 'edit',
-              label: t('common.edit'),
-              icon: <Pencil aria-hidden="true" />,
-              onSelect: () => onEdit(op),
-            },
-            {
-              id: 'duplicate',
-              label: t('common.duplicate'),
-              icon: <Copy aria-hidden="true" />,
-              onSelect: () => onDuplicate(op),
-            },
-            {
-              id: 'delete',
-              label: t('common.delete'),
-              icon: <Trash2 aria-hidden="true" />,
-              danger: true,
-              onSelect: () => onDelete(op),
-            },
-          ]}
-          trigger={(props) => (
-            <IconButton
-              label={t('operations.actionsFor', { label: title })}
-              icon={<MoreVertical />}
-              {...props}
-            />
-          )}
-        />
-      </span>
     </div>
   );
 

@@ -9,8 +9,8 @@ Schéma : [`export-format.schema.json`](./export-format.schema.json) (JSON Schem
 ```jsonc
 {
   "format": "finances-app",
-  "schemaVersion": 1,
-  "appVersion": "1.0.0",
+  "schemaVersion": 2,
+  "appVersion": "2.0.0",
   "exportedAt": "2026-10-23T08:00:00.000Z",
   "checksum": "sha256-…",          // SHA-256 du JSON canonique de "data"
   "data": {
@@ -25,6 +25,7 @@ Schéma : [`export-format.schema.json`](./export-format.schema.json) (JSON Schem
 - Tableaux triés par identifiant, clés dans un ordre canonique : export → import dans un navigateur vide → export donne un fichier **identique octet pour octet** (hors `exportedAt`).
 - Montants en unités mineures entières (`amountMinor: -1250` = −12,50 €), dates civiles `AAAA-MM-JJ` sans fuseau, horodatages ISO 8601 UTC, identifiants UUID v7.
 - Aucune valeur dérivée (solde, total, pourcentage, report) n’est stockée.
+- Version 2 du format : les récurrences ont `variableAmount`, `skippedPeriods` et `settleAtPeriodEnd` ; les réglages ont `showCaps` et `carryOver`. Aucun champ n’a été renommé ni retiré : un fichier de version 1 est complété à l’import. `importBatches[].source` garde les valeurs `xlsm`, `xlsx`, `ofx` et `qif` pour l’historique des anciens imports.
 - À l’import : vérification du format, de la version, de la somme de contrôle (avertissement si elle diffère), validation de chaque entité, migration si le fichier est plus ancien, refus s’il est plus récent. Deux modes : _remplacer_ (sauvegarde automatique prise avant) ou _fusionner_ (par identifiant, la version modifiée le plus récemment l’emporte).
 
 ## Sauvegarde chiffrée (`.finances.enc`)
@@ -63,26 +64,13 @@ RFC 4180, UTF-8 avec BOM, séparateur `;`, décimale `,`, fins de ligne CRLF, da
 
 Ce fichier se réimporte sans configuration (en-têtes reconnus) ; les identifiants évitent les doublons.
 
-## Classeur XLSX exporté
+## Relevés bancaires CSV
 
-Trois feuilles : **Opérations** (mêmes colonnes que le CSV, montants au format monétaire, dates au format date), **Récapitulatif mensuel** (revenus, dépenses, résultat, solde reporté, taux d’épargne, une colonne par catégorie principale), **Catégories**. Valeurs uniquement, aucune formule ni macro.
-
-## Import du classeur Finances (`.xlsm`, `.xlsx`)
-
-- Une feuille par mois, nommée `Novembre2025`, `Février 2026`… ; les autres feuilles sont ignorées et listées dans le rapport.
-- En-têtes attendus en A1:D1 : `Date`, `Montant`, `Type de dépense`, `Libellé` (casse et accents indifférents).
-- Montant : valeur numérique, calcul en texte (`12,5+3`) ou formule ; seule la valeur mise en cache par Excel est lue, la formule est conservée comme expression. Une formule sans valeur en cache n’est évaluée que si elle est purement arithmétique.
-- Date : numéro de série Excel ou texte `JJ/MM/AAAA` ; vide = charge sans date rattachée au mois de l’onglet.
-- Catégories inconnues : proposées à la création ou au rapprochement avec une catégorie existante.
-- `G2` du premier mois = solde initial ; `F2` de chaque mois = contrôle. Après import, le solde calculé par l’application est comparé à `F2` mois par mois (critère d’acceptation : aucun écart). Les ruptures de report (G2 saisi à la main) et les mois manquants sont signalés.
-- Les macros (`vbaProject.bin`) ne sont jamais extraites ni exécutées ; les DTD/entités XML sont refusées ; la décompression est bornée.
-
-## Relevés bancaires
-
-- **CSV** : séparateur, encodage, format de date et colonnes détectés puis confirmés dans un écran de correspondance (montant unique ou colonnes débit / crédit) ; la correspondance est mémorisée par banque (signature des en-têtes).
-- **OFX / QFX** (SGML ou XML) et **QIF**.
-- Doublons : même date, même montant, même libellé normalisé et même compte → décochés par défaut dans l’aperçu.
+- Séparateur, encodage, format de date et colonnes sont détectés, puis confirmés dans un écran de correspondance (montant unique ou colonnes débit / crédit). La correspondance est mémorisée par banque (signature des en-têtes).
+- Doublons : même date, même montant, même libellé normalisé et même compte → décochés par défaut dans l’aperçu. Une charge fixe déjà cochée avec un montant proche compte aussi comme doublon.
+- Une ligne qui correspond à une charge encore à payer la marque payée, avec sa date et son montant réels, au lieu d’ajouter une dépense. L’annulation de l’import remet la charge à payer.
+- Les fichiers `.xlsx`, `.xls`, `.ods`, `.numbers`, `.ofx`, `.qif` et `.pdf` ne sont pas lus : l’écran explique comment obtenir un CSV.
 
 ## Sauvegardes automatiques
 
-Prises avant chaque import, migration, restauration et réinitialisation ; 5 conservées, compressées (gzip) dans une base IndexedDB séparée (`finances-backups`). Elles se téléchargent au format JSON ci-dessus.
+Prises avant chaque import, migration, restauration et réinitialisation ; 5 conservées, plus celle de la dernière mise à jour des données, jamais effacée d’office, compressées (gzip) dans une base IndexedDB séparée (`finances-backups`). Elles se téléchargent au format JSON ci-dessus.

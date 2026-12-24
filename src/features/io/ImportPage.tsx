@@ -1,21 +1,16 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { CircleAlert, CircleCheck, FileUp, Lock, TriangleAlert, Undo2 } from 'lucide-react';
-import { labelKey } from '@/domain/common/text';
 import { groupSimilarLabels } from '@/domain/rules/rules';
 import { type ExportData } from '@/domain/model';
-import { ruleSchema } from '@/domain/model/schemas';
 import {
-  applyRulesToOperations,
   commitImport,
   commitSnapshot,
-  createTag,
   kvGet,
   kvSet,
   nowIso,
   readSnapshot,
   restoreBackup,
-  saveRule,
   undoImport,
   type ImportOutcome,
 } from '@/data';
@@ -39,15 +34,18 @@ import { reportError } from '../shared/actions';
 import { downloadBlob } from '../shared/download';
 import { useAppData } from '../shared/app-data';
 import styles from './ImportPage.module.css';
-import { resolveImport, type ResolvedImport } from './resolve';
-import { buildImportReport, REJECT_MESSAGES, warningText } from './report';
+import { asOccurrence, resolveImport, type ResolvedImport } from './resolve';
+import { buildImportReport, REJECT_MESSAGES } from './report';
 import { APP_VERSION } from './export-actions';
 
 export const MAX_IMPORT_SIZE = 20 * 1024 * 1024;
 /** Own backups can be larger: 50 000 operations weigh about 26 MB in JSON (ADR 0004). */
 export const MAX_BACKUP_SIZE = 100 * 1024 * 1024;
 const BACKUP_EXTENSIONS = new Set(['json', 'enc']);
-const ACCEPT = '.xlsm,.xlsx,.json,.enc,.csv,.ofx,.qfx,.qif';
+const ACCEPT = '.csv,.txt,.json,.enc';
+/** Formats people may still try: tell them how to get a CSV instead of a plain refusal. */
+const SPREADSHEETS = new Set(['xls', 'xlsx', 'xlsm', 'ods', 'numbers']);
+const BANK_FILES = new Set(['ofx', 'qfx', 'qif', 'pdf']);
 const MAPPINGS_KEY = 'bankMappings';
 
 type Step =
@@ -77,10 +75,10 @@ type Step =
       readonly kind: 'done';
       readonly outcome: ImportOutcome;
       readonly report: string | null;
-      readonly parsed: ParsedImport | null;
     };
 
 export function ImportPage(): ReactNode {
+  const t = useT();
   const { settings } = useAppData();
   const [step, setStep] = useState<Step>({ kind: 'pick' });
   const [error, setError] = useState<MessageId | null>(null);
@@ -93,6 +91,10 @@ export function ImportPage(): ReactNode {
       setError('import.error.tooLarge');
       return;
     }
+    if (SPREADSHEETS.has(extension) || BANK_FILES.has(extension)) {
+      setError(SPREADSHEETS.has(extension) ? 'import.error.spreadsheet' : 'import.error.bankFile');
+      return;
+    }
     setStep({ kind: 'reading' });
     try {
       const io = await getIo();
@@ -100,17 +102,6 @@ export function ImportPage(): ReactNode {
       const fileHash = await io.hash(bytes);
       const name = file.name;
       const ext = name.toLowerCase().split('.').pop() ?? '';
-      const currency = settings.currency;
-      if (ext === 'xlsm' || ext === 'xlsx') {
-        const parsed = await io.parseWorkbook(bytes, name, fileHash);
-        if (parsed.rows.length === 0 && (parsed.controls?.length ?? 0) === 0) {
-          setError('import.error.noMonthlySheet');
-          setStep({ kind: 'pick' });
-          return;
-        }
-        setStep({ kind: 'preview', parsed });
-        return;
-      }
       const text = new TextDecoder('utf-8').decode(bytes);
       if (ext === 'enc' || isEncryptedFile(text)) {
         setStep({ kind: 'password', text, fileName: name, fileHash });
@@ -118,20 +109,6 @@ export function ImportPage(): ReactNode {
       }
       if (ext === 'json') {
         await handleJson(text, name, fileHash);
-        return;
-      }
-      if (ext === 'ofx' || ext === 'qfx') {
-        setStep({
-          kind: 'preview',
-          parsed: await io.parseOfx(text, { fileName: name, fileHash, currency }),
-        });
-        return;
-      }
-      if (ext === 'qif') {
-        setStep({
-          kind: 'preview',
-          parsed: await io.parseQif(text, { fileName: name, fileHash, currency }),
-        });
         return;
       }
       if (ext === 'csv' || ext === 'txt') {
@@ -151,14 +128,8 @@ export function ImportPage(): ReactNode {
       setError('import.error.unsupported');
       setStep({ kind: 'pick' });
     } catch (e) {
-      const code = (e as { code?: string }).code;
-      setError(
-        code === 'tooLarge'
-          ? 'import.error.tooLarge'
-          : code === 'notXlsx' || code === 'notZip'
-            ? 'import.error.notWorkbook'
-            : 'import.error.read',
-      );
+      reportError(e, t);
+      setError('import.error.read');
       setStep({ kind: 'pick' });
     }
   };
@@ -230,9 +201,7 @@ export function ImportPage(): ReactNode {
         <PreviewStep
           parsed={step.parsed}
           onCancel={() => setStep({ kind: 'pick' })}
-          onDone={(outcome, report) =>
-            setStep({ kind: 'done', outcome, report, parsed: step.parsed })
-          }
+          onDone={(outcome, report) => setStep({ kind: 'done', outcome, report })}
         />
       ) : null}
       {step.kind === 'json' ? (
@@ -241,14 +210,13 @@ export function ImportPage(): ReactNode {
           fileName={step.fileName}
           fileHash={step.fileHash}
           onCancel={() => setStep({ kind: 'pick' })}
-          onDone={(outcome) => setStep({ kind: 'done', outcome, report: null, parsed: null })}
+          onDone={(outcome) => setStep({ kind: 'done', outcome, report: null })}
         />
       ) : null}
       {step.kind === 'done' ? (
         <DoneStep
           outcome={step.outcome}
           report={step.report}
-          parsed={step.parsed}
           onAgain={() => setStep({ kind: 'pick' })}
         />
       ) : null}
@@ -362,6 +330,10 @@ const DATE_FORMATS: DateFormat[] = [
   'yyyyMMdd',
 ];
 
+/** 31 December written that way: clearer than "dd/MM/yyyy", and never ambiguous. */
+const dateExample = (format: DateFormat): string =>
+  format.replace('dd', '31').replace('MM', '12').replace('yyyy', '2026');
+
 function MappingStep({
   table,
   initial,
@@ -434,7 +406,7 @@ function MappingStep({
           >
             {DATE_FORMATS.map((f) => (
               <option key={f} value={f}>
-                {f}
+                {dateExample(f)}
               </option>
             ))}
           </Select>
@@ -552,7 +524,7 @@ function PreviewStep({
   );
   const [accountId, setAccountId] = useState(data.defaultAccountId);
   const [skip, setSkip] = useState<ReadonlySet<number> | null>(null);
-  const [applyOpening, setApplyOpening] = useState(true);
+  const [tick, setTick] = useState<ReadonlySet<number> | null>(null);
   const [busy, setBusy] = useState(false);
 
   const resolved: ResolvedImport = useMemo(
@@ -563,6 +535,7 @@ function PreviewStep({
         tags: data.tags,
         rules: data.rules,
         existing: data.operations,
+        recurrences: data.recurrences,
         settings: data.settings,
         targetAccountId: accountId,
         mode,
@@ -573,12 +546,16 @@ function PreviewStep({
   );
   // Duplicates are skipped by default; the user decides line by line.
   const skipped = skip ?? new Set(resolved.duplicates.map((d) => d.index));
-  const kept = resolved.operations.filter((_, i) => !skipped.has(i));
-  const hasOpening =
-    parsed.openingBalanceMinor !== undefined && parsed.openingBalanceMinor !== null;
-  const mismatches = (parsed.controls ?? []).filter(
-    (c) => c.differenceMinor !== null && c.differenceMinor !== 0,
-  );
+  // Lines named after a charge still to pay tick it; the user can keep them apart.
+  const ticking =
+    tick ?? new Set(resolved.settles.filter((m) => m.strength === 'label').map((m) => m.index));
+  const settles = resolved.settles.filter((m) => ticking.has(m.index) && !skipped.has(m.index));
+  const settled = new Map(settles.map((m) => [m.index, m]));
+  const kept = resolved.operations.flatMap((op, i) => {
+    if (skipped.has(i)) return [];
+    const match = settled.get(i);
+    return [match ? asOccurrence(op, match.occurrence) : op];
+  });
 
   const confirm = async (): Promise<void> => {
     setBusy(true);
@@ -596,12 +573,8 @@ function PreviewStep({
           ),
           accounts: resolved.newAccounts,
           tags: resolved.newTags,
-          rules: [],
           operations: kept,
-          openingBalance:
-            hasOpening && applyOpening
-              ? { accountId, amountMinor: parsed.openingBalanceMinor ?? 0 }
-              : null,
+          settledIds: settles.map((m) => m.occurrence.id),
         },
         APP_VERSION,
       );
@@ -673,79 +646,6 @@ function PreviewStep({
         </dl>
       </Section>
 
-      {parsed.controls && parsed.controls.length > 0 ? (
-        <Section
-          title={<T id="import.controls.title" />}
-          panel
-          actions={
-            mismatches.length === 0 ? (
-              <Badge tone="ok" icon={<CircleCheck aria-hidden="true" />}>
-                <T id="import.controls.allMatch" />
-              </Badge>
-            ) : (
-              <Badge tone="danger" icon={<TriangleAlert aria-hidden="true" />}>
-                <T id="import.controls.mismatch" values={{ count: mismatches.length }} />
-              </Badge>
-            )
-          }
-        >
-          <p className={styles.hint}>
-            <T id="import.controls.intro" />
-          </p>
-          <div
-            className={styles.tableWrap}
-            tabIndex={0}
-            role="region"
-            aria-label={t('import.controls.title')}
-          >
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th scope="col">
-                    <T id="report.col.sheet" />
-                  </th>
-                  <th scope="col" className={styles.num}>
-                    <T id="report.col.rows" />
-                  </th>
-                  <th scope="col" className={styles.num}>
-                    <T id="report.col.computed" />
-                  </th>
-                  <th scope="col" className={styles.num}>
-                    <T id="report.col.f2" />
-                  </th>
-                  <th scope="col" className={styles.num}>
-                    <T id="report.col.difference" />
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {parsed.controls.map((c) => (
-                  <tr key={c.sheet}>
-                    <th scope="row">{c.sheet}</th>
-                    <td className={styles.num}>{c.rowCount}</td>
-                    <td className={styles.num}>{fmt.money(c.computedClosingMinor)}</td>
-                    <td className={styles.num}>
-                      {c.closingCellMinor === null ? '—' : fmt.money(c.closingCellMinor)}
-                    </td>
-                    <td className={styles.num}>
-                      {c.differenceMinor === null ? (
-                        '—'
-                      ) : c.differenceMinor === 0 ? (
-                        <Badge tone="ok" icon={<CircleCheck aria-hidden="true" />}>
-                          <T id="import.controls.ok" />
-                        </Badge>
-                      ) : (
-                        <Badge tone="danger">{fmt.money(c.differenceMinor)}</Badge>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Section>
-      ) : null}
-
       <Section title={<T id="import.options" />} panel>
         <Segmented<'merge' | 'replace'>
           name="import-mode"
@@ -771,18 +671,6 @@ function PreviewStep({
             </Select>
           </Field>
         ) : null}
-        {hasOpening ? (
-          <Checkbox
-            label={
-              <T
-                id="import.opening"
-                values={{ amount: fmt.money(parsed.openingBalanceMinor ?? 0) }}
-              />
-            }
-            checked={applyOpening}
-            onChange={setApplyOpening}
-          />
-        ) : null}
       </Section>
 
       {resolved.categoryCounts.length > 0 ? (
@@ -798,6 +686,38 @@ function PreviewStep({
                 ) : null}
               </li>
             ))}
+          </ul>
+        </Section>
+      ) : null}
+
+      {resolved.settles.length > 0 ? (
+        <Section
+          title={<T id="import.charges.title" values={{ count: resolved.settles.length }} />}
+          panel
+        >
+          <p className={styles.hint}>
+            <T id="import.charges.intro" />
+          </p>
+          <ul className={styles.dupList}>
+            {resolved.settles.map((m) => {
+              const op = resolved.operations[m.index];
+              if (!op || skipped.has(m.index)) return null;
+              return (
+                <li key={m.index}>
+                  <Checkbox
+                    label={t('import.charges.tick', { name: m.occurrence.label })}
+                    description={`${op.date ? fmt.date(op.date) : fmt.period(op.period)}, ${op.label || '—'}, ${fmt.money(op.amountMinor)}`}
+                    checked={ticking.has(m.index)}
+                    onChange={(checked) => {
+                      const next = new Set(ticking);
+                      if (checked) next.add(m.index);
+                      else next.delete(m.index);
+                      setTick(next);
+                    }}
+                  />
+                </li>
+              );
+            })}
           </ul>
         </Section>
       ) : null}
@@ -830,8 +750,12 @@ function PreviewStep({
               return (
                 <li key={d.index}>
                   <Checkbox
-                    label={`${op.date ? fmt.date(op.date) : fmt.period(op.period)} · ${op.label || '—'} · ${fmt.money(op.amountMinor)}`}
-                    description={t('import.duplicates.existing', { count: d.existing.length })}
+                    label={`${op.date ? fmt.date(op.date) : fmt.period(op.period)}, ${op.label || '—'}, ${fmt.money(op.amountMinor)}`}
+                    description={
+                      d.paidCharge
+                        ? t('import.duplicates.charge', { name: d.existing[0]?.label ?? '' })
+                        : t('import.duplicates.existing', { count: d.existing.length })
+                    }
                     checked={!skipped.has(d.index)}
                     onChange={(importIt) => {
                       const next = new Set(skipped);
@@ -847,7 +771,7 @@ function PreviewStep({
         </Section>
       ) : null}
 
-      {parsed.warnings.length > 0 || parsed.rejected.length > 0 ? (
+      {parsed.rejected.length > 0 ? (
         <Section title={<T id="import.issues" />} panel>
           <ul className={styles.issues}>
             {parsed.rejected.map((r, i) => (
@@ -855,22 +779,9 @@ function PreviewStep({
                 <Badge tone="danger">
                   <T id="import.rejectedBadge" />
                 </Badge>{' '}
-                {r.source.sheet
-                  ? t('report.sourceSheet', { sheet: r.source.sheet, row: r.source.row })
-                  : t('report.sourceLine', { row: r.source.row })}
+                {t('report.sourceLine', { row: r.source.row })}
                 {' — '}
                 <T id={REJECT_MESSAGES[r.reason]} />
-              </li>
-            ))}
-            {parsed.warnings.slice(0, 100).map((w, i) => (
-              <li key={`w${i}`}>
-                <Badge tone="warn">
-                  <T id="import.warningBadge" />
-                </Badge>{' '}
-                {w.source
-                  ? `${w.source.sheet ? t('report.sourceSheet', { sheet: w.source.sheet, row: w.source.row }) : t('report.sourceLine', { row: w.source.row })} — `
-                  : ''}
-                {warningText(w, t, fmt)}
               </li>
             ))}
           </ul>
@@ -1052,12 +963,10 @@ function JsonStep({
 function DoneStep({
   outcome,
   report,
-  parsed,
   onAgain,
 }: {
   outcome: ImportOutcome;
   report: string | null;
-  parsed: ParsedImport | null;
   onAgain: () => void;
 }): ReactNode {
   const t = useT();
@@ -1065,10 +974,6 @@ function DoneStep({
   const navigate = useNavigate();
   const [undone, setUndone] = useState(false);
   const groups = useMemo(() => groupSimilarLabels(data.operations), [data.operations]);
-  const tracker = parsed?.trackers?.[0];
-  const trackerExists = tracker
-    ? data.tags.some((tag) => labelKey(tag.name) === labelKey(tracker.term))
-    : true;
   return (
     <div className={styles.stack}>
       <Section panel>
@@ -1130,49 +1035,6 @@ function DoneStep({
               }
             >
               <T id="import.done.groupsAction" />
-            </Button>
-          </div>
-        </Section>
-      ) : null}
-      {!undone && tracker && !trackerExists ? (
-        <Section title={<T id="import.done.trackerTitle" values={{ term: tracker.term }} />} panel>
-          <p>
-            <T
-              id="import.done.trackerText"
-              values={{ term: tracker.term, cell: `${tracker.sheet}!${tracker.cell}` }}
-            />
-          </p>
-          <div>
-            <Button
-              onClick={() => {
-                void (async () => {
-                  try {
-                    const tag = await createTag(tracker.term, '#6250d6');
-                    const rule = await saveRule(
-                      ruleSchema
-                        .omit({ id: true, createdAt: true, updatedAt: true, priority: true })
-                        .parse({
-                          name: t('import.done.trackerRule', { term: tracker.term }),
-                          matchType: 'contains',
-                          pattern: tracker.term,
-                          actions: { categoryId: null, label: null, addTagIds: [tag.id] },
-                          enabled: true,
-                        }),
-                    );
-                    await applyRulesToOperations(
-                      [rule.id],
-                      data.operations.map((o) => o.id),
-                    );
-                    toast(t('import.done.trackerCreated', { term: tracker.term }), {
-                      tone: 'success',
-                    });
-                  } catch (error) {
-                    reportError(error, t);
-                  }
-                })();
-              }}
-            >
-              <T id="import.done.trackerAction" values={{ term: tracker.term }} />
             </Button>
           </div>
         </Section>

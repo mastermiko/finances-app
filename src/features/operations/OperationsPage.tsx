@@ -4,34 +4,26 @@ import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import {
   ArrowDownUp,
   CheckCheck,
+  ChevronDown,
   CircleCheck,
   Download,
-  Filter,
+  Ellipsis,
   ListChecks,
-  ListX,
+  ListFilter,
   Search,
   Tag as TagIcon,
   Trash2,
   X,
 } from 'lucide-react';
-import { PageHeader } from '@/app/Layout';
-import {
-  Amount,
-  Badge,
-  Button,
-  Dialog,
-  EmptyState,
-  IconButton,
-  MonthSwitcher,
-  Select,
-  TextInput,
-} from '@/ui';
+import { Amount, Button, Dialog, EmptyState, IconButton, Menu, TextInput } from '@/ui';
 import { useFormat } from '@/i18n/format';
 import { T, useT } from '@/i18n';
 import type { Operation } from '@/domain/model';
 import { createOperationPredicate, selectionTotals } from '@/domain/operations/operations';
-import { addPeriods } from '@/domain/common/civil-date';
+import { addDays } from '@/domain/common/civil-date';
+import { today } from '@/data';
 import { useAppData } from '../shared/app-data';
+import { MonthHeader } from '../shared/MonthHeader';
 import { useUi } from '../shared/ui-store';
 import {
   bulkUpdateWithUndo,
@@ -46,10 +38,9 @@ import { measure } from '../shared/perf';
 import { OperationRow } from './OperationRow';
 import { OperationDetail } from './OperationDetail';
 import { FiltersDialog } from './FiltersDialog';
-import { buildRows } from './rows';
+import { buildRows, hiddenHalves } from './rows';
 import {
   activeFilterCount,
-  PRESETS,
   splitList,
   toFilter,
   type OperationsSearch,
@@ -67,6 +58,8 @@ export function OperationsPage(): ReactNode {
   const wide = useMediaQuery(WIDE_QUERY);
   const [query, setQuery] = useState(search.q ?? '');
   const debouncedQuery = useDebounced(query, 100);
+  const [searching, setSearching] = useState(Boolean(search.q));
+  const [fixedOpen, setFixedOpen] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -83,8 +76,11 @@ export function OperationsPage(): ReactNode {
     () => toFilter({ ...search, q: debouncedQuery || undefined }, data.currentPeriod),
     [search, debouncedQuery, data.currentPeriod],
   );
-  const direction = search.sort ?? 'asc';
+  const direction = search.sort ?? 'desc';
   const multiMonth = filter.periodFrom !== filter.periodTo || filter.periodFrom === undefined;
+  const filterCount = activeFilterCount(search);
+  const narrowed = filterCount > 0 || debouncedQuery !== '';
+  const fixed = multiMonth || narrowed || selecting ? 'inline' : fixedOpen ? 'unfolded' : 'folded';
   // Filter + sort + totals: measured as one step (spec: < 100 ms on 50 000 operations).
   const { filtered, rows, totals } = useMemo(
     () =>
@@ -93,11 +89,14 @@ export function OperationsPage(): ReactNode {
         const matching = data.operations.filter(predicate);
         return {
           filtered: matching,
-          rows: buildRows(matching, direction, multiMonth),
-          totals: selectionTotals(matching),
+          rows: buildRows(matching, direction, multiMonth, fixed),
+          totals: {
+            ...selectionTotals(matching),
+            count: matching.length - hiddenHalves(matching).size,
+          },
         };
       }),
-    [data.operations, data.categories, filter, direction, multiMonth],
+    [data.operations, data.categories, filter, direction, multiMonth, fixed],
   );
   const selectedOps = useMemo(
     () => filtered.filter((o) => selected.has(o.id)),
@@ -116,11 +115,13 @@ export function OperationsPage(): ReactNode {
   const virtualizer = useWindowVirtualizer({
     count: rows.length,
     scrollMargin,
-    estimateSize: (i) => (rows[i]?.type === 'op' ? 68 : rows[i]?.type === 'month' ? 56 : 40),
+    estimateSize: (i) => (rows[i]?.type === 'op' ? 51 : rows[i]?.type === 'day' ? 40 : 60),
     overscan: 8,
     getItemKey: (i) => rows[i]?.key ?? i,
   });
 
+  const day = today();
+  const yesterday = addDays(day, -1);
   const monthPeriod = filter.periodFrom ?? data.currentPeriod;
   const selectedOp = search.sel ? data.operations.find((o) => o.id === search.sel) : undefined;
 
@@ -142,42 +143,76 @@ export function OperationsPage(): ReactNode {
     },
   };
 
-  const filterCount = activeFilterCount(search);
   const chips = buildChips(search, data, t, fmt);
 
   return (
     <div className={wide && selectedOp ? styles.split : undefined}>
       <div className={styles.listColumn}>
-        <PageHeader
-          title={<T id="operations.title" />}
-          actions={
-            <>
-              <IconButton
-                label={direction === 'asc' ? t('operations.sortDesc') : t('operations.sortAsc')}
-                icon={<ArrowDownUp />}
-                aria-pressed={direction === 'desc'}
-                onClick={() => setSearch({ sort: direction === 'asc' ? 'desc' : 'asc' })}
-              />
-              <IconButton
-                label={selecting ? t('operations.selectStop') : t('operations.selectStart')}
-                icon={selecting ? <ListX /> : <ListChecks />}
-                aria-pressed={selecting}
-                onClick={() => {
+        <Header
+          month={multiMonth ? null : monthPeriod}
+          title={t(`operations.preset.${preset}`)}
+          onMonth={(p) =>
+            setSearch({
+              preset: p === data.currentPeriod ? undefined : 'month',
+              from: p === data.currentPeriod ? undefined : p,
+              to: undefined,
+            })
+          }
+          onLeave={() => setSearch({ preset: undefined, from: undefined, to: undefined })}
+        >
+          <IconButton
+            label={t('operations.search')}
+            icon={<Search />}
+            aria-pressed={searching}
+            onClick={() => {
+              if (searching) {
+                setQuery('');
+                setSearch({ q: undefined });
+              }
+              setSearching((s) => !s);
+            }}
+          />
+          <span className={styles.filterButton}>
+            <IconButton
+              label={t('operations.filters')}
+              icon={<ListFilter />}
+              aria-haspopup="dialog"
+              onClick={() => setFiltersOpen(true)}
+            />
+            {filterCount > 0 ? <span aria-hidden="true">{filterCount}</span> : null}
+          </span>
+          <Menu
+            items={[
+              {
+                id: 'sort',
+                label: t(direction === 'asc' ? 'operations.sortDesc' : 'operations.sortAsc'),
+                icon: <ArrowDownUp aria-hidden="true" />,
+                onSelect: () => setSearch({ sort: direction === 'asc' ? undefined : 'asc' }),
+              },
+              {
+                id: 'select',
+                label: t(selecting ? 'operations.selectStop' : 'operations.selectStart'),
+                icon: <ListChecks aria-hidden="true" />,
+                onSelect: () => {
                   setSelecting((s) => !s);
                   setSelected(new Set());
-                }}
-              />
-              <IconButton
-                label={t('operations.exportCsv')}
-                icon={<Download />}
-                onClick={() => void exportOperations('csv', filtered, data, t)}
-              />
-            </>
-          }
-        />
+                },
+              },
+              {
+                id: 'export',
+                label: t('operations.exportCsv'),
+                icon: <Download aria-hidden="true" />,
+                onSelect: () => void exportOperations(filtered, data, t),
+              },
+            ]}
+            trigger={(props) => (
+              <IconButton label={t('operations.more')} icon={<Ellipsis />} {...props} />
+            )}
+          />
+        </Header>
 
-        <div className={styles.toolbar} role="search">
-          <label className={styles.searchBox}>
+        {searching ? (
+          <label className={styles.searchBox} role="search">
             <Search aria-hidden="true" />
             <span className="visually-hidden">
               <T id="operations.search" />
@@ -186,58 +221,16 @@ export function OperationsPage(): ReactNode {
               type="search"
               placeholder={t('operations.searchPlaceholder')}
               value={query}
+              // The field appears because the user asked to search.
+
+              autoFocus
               onChange={(e) => {
                 setQuery(e.target.value);
                 setSearch({ q: e.target.value || undefined });
               }}
             />
           </label>
-          <div className={styles.toolbarRow}>
-            <label className={styles.presetLabel}>
-              <span className="visually-hidden">
-                <T id="operations.period" />
-              </span>
-              <Select
-                value={preset}
-                onChange={(e) => {
-                  const value = e.target.value as Preset;
-                  setSearch(
-                    value === 'custom'
-                      ? {
-                          preset: value,
-                          from: filter.periodFrom ?? data.currentPeriod,
-                          to: filter.periodTo ?? data.currentPeriod,
-                        }
-                      : { preset: value, from: undefined, to: undefined },
-                  );
-                }}
-              >
-                {PRESETS.map((p) => (
-                  <option key={p} value={p}>
-                    {t(`operations.preset.${p}`)}
-                  </option>
-                ))}
-              </Select>
-            </label>
-            <Button icon={<Filter />} onClick={() => setFiltersOpen(true)} aria-haspopup="dialog">
-              <T id="operations.filters" />
-              {filterCount > 0 ? <Badge tone="accent">{filterCount}</Badge> : null}
-            </Button>
-          </div>
-          {preset === 'month' ? (
-            <MonthSwitcher
-              label={fmt.period(monthPeriod)}
-              previousLabel={t('common.previousMonth')}
-              nextLabel={t('common.nextMonth')}
-              onPrevious={() =>
-                setSearch({ preset: 'month', from: addPeriods(monthPeriod, -1), to: undefined })
-              }
-              onNext={() =>
-                setSearch({ preset: 'month', from: addPeriods(monthPeriod, 1), to: undefined })
-              }
-            />
-          ) : null}
-        </div>
+        ) : null}
 
         {chips.length > 0 ? (
           <ul className={styles.chips} aria-label={t('operations.activeFilters')}>
@@ -277,28 +270,28 @@ export function OperationsPage(): ReactNode {
           </ul>
         ) : null}
 
-        <p className={styles.summary} aria-live="polite">
-          <span>
-            <T id="operations.count" values={{ count: totals.count }} />
-          </span>
-          <span className={styles.summaryTotal}>
-            <T id="operations.total" />{' '}
-            <Amount
-              minor={totals.totalMinor}
-              formatted={fmt.money(totals.totalMinor)}
-              showIcon={false}
-            />
-          </span>
-          <span className={styles.summaryDetail}>
-            <T
-              id="operations.totalDetail"
-              values={{
-                income: fmt.money(totals.incomeMinor),
-                expense: fmt.money(-totals.expenseMinor),
-              }}
-            />
-          </span>
-        </p>
+        {narrowed || multiMonth ? (
+          <p className={styles.summary} aria-live="polite">
+            <span>
+              <T id="operations.count" values={{ count: totals.count }} />
+            </span>
+            <span className={styles.summaryTotal}>
+              {totals.incomeMinor !== 0 && totals.expenseMinor !== 0 ? (
+                <T
+                  id="operations.totalBoth"
+                  values={{
+                    income: fmt.amount(totals.incomeMinor, 'income'),
+                    expense: fmt.amount(-totals.expenseMinor, 'expense'),
+                  }}
+                />
+              ) : totals.incomeMinor !== 0 ? (
+                fmt.amount(totals.incomeMinor, 'income')
+              ) : (
+                fmt.amount(-totals.expenseMinor, 'expense')
+              )}
+            </span>
+          </p>
+        ) : null}
 
         {selecting ? (
           <div className={styles.bulkBar} role="region" aria-label={t('operations.bulkActions')}>
@@ -308,11 +301,13 @@ export function OperationsPage(): ReactNode {
                 <Amount
                   minor={selectedTotals.totalMinor}
                   formatted={fmt.money(selectedTotals.totalMinor)}
-                  showIcon={false}
                 />
               ) : null}
             </p>
             <div className={styles.bulkActions}>
+              <Button size="sm" onClick={() => setSelecting(false)}>
+                <T id="operations.selectStop" />
+              </Button>
               <Button
                 size="sm"
                 variant="ghost"
@@ -378,12 +373,8 @@ export function OperationsPage(): ReactNode {
                   <Button variant="primary" onClick={() => openEntry()}>
                     <T id="empty.firstOperation" />
                   </Button>
-                  <Button
-                    onClick={() =>
-                      void navigate({ to: '/settings/$section', params: { section: 'import' } })
-                    }
-                  >
-                    <T id="empty.importWorkbook" />
+                  <Button onClick={() => void navigate({ to: '/import' })}>
+                    <T id="empty.importFile" />
                   </Button>
                 </>
               }
@@ -420,22 +411,49 @@ export function OperationsPage(): ReactNode {
                   {row.type === 'month' ? (
                     <h2 className={styles.monthHeader}>
                       <span>{fmt.period(row.period)}</span>
-                      <Amount
-                        minor={row.totals.totalMinor}
-                        formatted={fmt.money(row.totals.totalMinor)}
-                        showIcon={false}
-                      />
+                      <span>{fmt.money(row.totals.totalMinor)}</span>
                     </h2>
+                  ) : row.type === 'fixed' ? (
+                    <button
+                      type="button"
+                      className={styles.fixed}
+                      aria-expanded={fixedOpen}
+                      onClick={() => setFixedOpen((o) => !o)}
+                    >
+                      <span>
+                        <T
+                          id={
+                            row.paid === row.count ? 'operations.fixedAll' : 'operations.fixedSome'
+                          }
+                          values={{ paid: row.paid, count: row.count }}
+                        />
+                      </span>
+                      <span>{fmt.round(row.paidMinor)}</span>
+                      <ChevronDown aria-hidden="true" />
+                    </button>
                   ) : row.type === 'day' ? (
                     <h3 className={styles.dayHeader}>
                       <span>
-                        {row.date ? fmt.weekdayDate(row.date) : t('operations.undatedGroup')}
+                        {row.date === null
+                          ? t('operations.undatedGroup')
+                          : row.date === day
+                            ? t('home.todayTitle')
+                            : row.date === yesterday
+                              ? t('operations.yesterday')
+                              : multiMonth || row.date.slice(0, 7) !== row.period
+                                ? fmt.weekdayDate(row.date)
+                                : fmt.weekdayDay(row.date)}
                       </span>
-                      <span className={styles.dayTotal}>{fmt.money(row.totalMinor)}</span>
+                      <span className={styles.dayTotal}>
+                        {row.totalMinor === null
+                          ? null
+                          : fmt.amount(row.totalMinor, row.totalMinor > 0 ? 'income' : 'expense')}
+                      </span>
                     </h3>
                   ) : (
                     <OperationRow
                       op={row.op}
+                      peer={row.peer}
                       selected={search.sel === row.op.id}
                       selectable={selecting}
                       checked={selected.has(row.op.id)}
@@ -546,6 +564,35 @@ export function OperationsPage(): ReactNode {
         )}
       </Dialog>
     </div>
+  );
+}
+
+/** The month is the title; over another range, its name, and a way back to the month. */
+function Header({
+  month,
+  title,
+  onMonth,
+  onLeave,
+  children,
+}: {
+  readonly month: string | null;
+  readonly title: string;
+  readonly onMonth: (period: string) => void;
+  readonly onLeave: () => void;
+  readonly children: ReactNode;
+}): ReactNode {
+  if (month !== null)
+    return (
+      <MonthHeader page="nav.operations" period={month} onChange={onMonth} actions={children} />
+    );
+  return (
+    <header className={styles.rangeHeader}>
+      <h1>{title}</h1>
+      <Button size="sm" variant="ghost" onClick={onLeave}>
+        <T id="operations.backToMonth" />
+      </Button>
+      <div>{children}</div>
+    </header>
   );
 }
 

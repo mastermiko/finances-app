@@ -4,6 +4,7 @@ import {
   createRoute,
   createRouter,
   lazyRouteComponent,
+  redirect,
   type RouterHistory,
 } from '@tanstack/react-router';
 import { DashboardPage } from '@/features/dashboard/DashboardPage';
@@ -57,11 +58,25 @@ const operationsRoute = createRoute({
   ),
 });
 
+const chargesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/charges',
+  validateSearch: (s: RawSearch): MonthSearch => compact({ m: optPeriod(s.m) }),
+  component: lazyRouteComponent(() => import('@/features/charges/ChargesPage'), 'ChargesPage'),
+});
+
+const capsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/caps',
+  validateSearch: (s: RawSearch): MonthSearch => compact({ m: optPeriod(s.m) }),
+  component: lazyRouteComponent(() => import('@/features/caps/CapsPage'), 'CapsPage'),
+});
+
+/** Address of version 1 (bookmarks, installed shortcuts). */
 const budgetRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/budget',
-  validateSearch: (s: RawSearch): MonthSearch => compact({ m: optPeriod(s.m) }),
-  component: lazyRouteComponent(() => import('@/features/budget/BudgetPage'), 'BudgetPage'),
+  beforeLoad: () => redirect({ to: '/charges', replace: true, throw: true }),
 });
 
 const analyticsRoute = createRoute({
@@ -107,6 +122,8 @@ const settingsSectionRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   dashboardRoute,
   operationsRoute,
+  chargesRoute,
+  capsRoute,
   budgetRoute,
   analyticsRoute,
   importRoute,

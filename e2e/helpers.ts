@@ -1,8 +1,9 @@
 import { expect, type Page } from '@playwright/test';
 
-export const FIXTURE = 'src/test/fixtures/finances-fictif.xlsx';
+/** 18 months of a fictional budget, ending on 23 October 2026. */
+export const DEMO = 'docs/demo/finances-demo.json';
 
-/** Opens the app on a fixed date (the workbook ends in October 2026). */
+/** Opens the app on a fixed date (the day the demo data ends). */
 export async function openApp(
   page: Page,
   route = '#/',
@@ -13,12 +14,11 @@ export async function openApp(
   await expect(page.locator('#main')).toBeVisible();
 }
 
-export async function importWorkbook(page: Page): Promise<void> {
+export async function restoreDemo(page: Page, file: string = DEMO): Promise<void> {
   await page.goto('#/import');
-  await page.setInputFiles('input[type=file]', FIXTURE);
-  await expect(page.getByText('Contrôle des soldes du classeur')).toBeVisible();
-  await page.getByRole('button', { name: /^Importer \d+ opérations$/ }).click();
-  await expect(page.getByRole('button', { name: 'Télécharger le rapport d’import' })).toBeVisible();
+  await page.setInputFiles('input[type=file]', file);
+  await page.getByRole('button', { name: 'Restaurer la sauvegarde' }).click();
+  await expect(page.getByText(/opérations importées\./)).toBeVisible();
 }
 
 export async function addExpense(

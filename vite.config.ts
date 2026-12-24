@@ -69,12 +69,12 @@ export default defineConfig({
           groups: [
             {
               name: 'vendor',
-              test: /node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?(?:react|react-dom|scheduler|@tanstack[\\/](?:react-router|router-core|history|react-store|store)|use-sync-external-store|seroval|seroval-plugins|cookie-es|dexie|dexie-react-hooks|@formatjs[\\/][^\\/]+|intl-messageformat|react-intl|zustand|tslib)[\\/]/,
+              test: /node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?(?:react|react-dom|scheduler|@tanstack[\\/](?:react-router|router-core|history|react-store|store)|use-sync-external-store|seroval|seroval-plugins|cookie-es|dexie|dexie-react-hooks|@formatjs[\\/][^\\/]+|intl-messageformat|react-intl|zustand|tslib)[\\/]|[\\/]lucide-react[\\/]dist[\\/]esm[\\/](?:shared[\\/]|(?:context|Icon|createLucideIcon)\.mjs)/,
               priority: 2,
             },
             {
               name: 'core',
-              test: /[\\/]src[\\/](?:domain[\\/](?:common|money)[\\/]|domain[\\/]model[\\/](?:constants|defaults|migrations)\.ts|data[\\/](?:clock|db|queries|schemas-loader)\.ts|data[\\/]repositories[\\/]settings\.ts|ui[\\/]components[\\/]toast-store\.ts|i18n[\\/](?:index\.tsx|fr\.ts|format\.ts))/,
+              test: /[\\/]src[\\/](?:domain[\\/](?:common|money)[\\/]|domain[\\/]model[\\/](?:constants|defaults|migrations)\.ts|domain[\\/](?:operations[\\/]operations|recurrences[\\/]recurrences|categories[\\/]categories)\.ts|data[\\/](?:clock|db|queries|schemas-loader)\.ts|data[\\/]repositories[\\/]settings\.ts|ui[\\/]components[\\/]toast-store\.ts|i18n[\\/](?:index\.tsx|fr\.ts|format\.ts))/,
               priority: 1,
             },
           ],
@@ -101,8 +101,8 @@ export default defineConfig({
         scope: './',
         display: 'standalone',
         orientation: 'any',
-        background_color: '#f6f5f1',
-        theme_color: '#1d4f8f',
+        background_color: '#ffffff',
+        theme_color: '#3144c4',
         categories: ['finance', 'productivity'],
         icons: [
           { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
@@ -117,7 +117,7 @@ export default defineConfig({
         shortcuts: [{ name: 'Nouvelle opération', short_name: 'Ajouter', url: './#/?new=1' }],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest,json}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest,json,woff2}'],
         globIgnores: ['**/sbom*.json', '**/stats*.json'],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         navigateFallback: 'index.html',

@@ -446,6 +446,8 @@ describe('reference entities', () => {
       rule: 'FREQ=MONTHLY;INTERVAL=1',
       dtstart: '2026-10-05',
       undated: true,
+      variableAmount: false,
+      settleAtPeriodEnd: false,
       autoConfirm: true,
       active: true,
     });
@@ -481,27 +483,24 @@ describe('reference entities', () => {
 });
 
 describe('snapshots, imports and backups', () => {
-  it('commits a workbook import in one transaction and undoes it (merge)', async () => {
+  it('commits an import in one transaction and undoes it (merge)', async () => {
     const accountId = await defaultAccountId();
     const cat = categoryFactory({ name: 'Nouvelle' });
     const op = operationFactory({ accountId, categoryId: cat.id });
     const { batch } = await commitImport(
       {
-        source: 'xlsm',
-        fileName: 'Finances.xlsm',
+        source: 'csv',
+        fileName: 'releve.csv',
         fileHash: 'a'.repeat(64),
         mode: 'merge',
         categories: [cat],
         accounts: [],
         tags: [],
-        rules: [],
         operations: [op],
-        openingBalance: { accountId, amountMinor: 1234 },
       },
       '1.0.0',
     );
     expect((await getOperation(op.id))?.importBatchId).toBe(batch.id);
-    expect((await getDb().accounts.get(accountId))?.openingBalanceMinor).toBe(1234);
     await undoImport(batch.id, '1.0.0');
     expect(await getOperation(op.id)).toBeUndefined();
     expect(await getDb().categories.get(cat.id)).toBeUndefined();
@@ -533,7 +532,6 @@ describe('snapshots, imports and backups', () => {
         categories: [],
         accounts: [accountFactory()],
         tags: [],
-        rules: [],
         operations: [imported],
       },
       '1.0.0',

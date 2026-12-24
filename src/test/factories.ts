@@ -8,6 +8,7 @@ import {
   type Category,
   type ExportData,
   type Operation,
+  type Recurrence,
   type Rule,
   type Settings,
   type Tag,
@@ -131,5 +132,41 @@ export function exportData(overrides: Partial<ExportData> = {}): ExportData {
     importBatches: [],
     settings: settings({ defaultAccountId: acc.id }),
     ...overrides,
+  };
+}
+
+export function recurrence(
+  overrides: Partial<Omit<Recurrence, 'template'>> & {
+    template: Partial<Recurrence['template']> & Pick<Recurrence['template'], 'accountId'>;
+  },
+): Recurrence {
+  const { template, ...rest } = overrides;
+  const name = rest.name ?? template.label ?? 'Internet';
+  return {
+    id: uuidv7(),
+    name,
+    rule: 'FREQ=MONTHLY;INTERVAL=1',
+    dtstart: '2026-01-01',
+    undated: true,
+    variableAmount: false,
+    skippedPeriods: [],
+    settleAtPeriodEnd: true,
+    nextDate: '2026-12-01',
+    autoConfirm: false,
+    active: true,
+    createdAt: NOW,
+    updatedAt: NOW,
+    ...rest,
+    template: {
+      toAccountId: null,
+      amountMinor: -3000,
+      currency: 'EUR',
+      kind: 'expense',
+      categoryId: uuidv7(),
+      label: name,
+      note: '',
+      tagIds: [],
+      ...template,
+    },
   };
 }

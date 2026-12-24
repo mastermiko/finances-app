@@ -5,15 +5,16 @@
   padding-top: var(--space-5);
 }
 
+.view {
+  max-width: 420px;
+  font-weight: var(--weight-semibold);
+}
+
 .figure {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   margin: 0;
-  padding: var(--space-4);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
   min-width: 0;
 }
 
@@ -26,7 +27,7 @@
 }
 
 .chartTitle {
-  font-weight: var(--weight-semibold);
+  font-weight: var(--weight-bold);
   font-size: var(--font-size-lg);
 }
 
@@ -34,6 +35,28 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
+}
+
+.legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-1) var(--space-8);
+  margin: 0;
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+}
+
+.legend li > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .canvas {
@@ -110,11 +133,6 @@
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: var(--space-4);
   margin: 0 0 var(--space-4);
-}
-
-.kpis > div {
-  padding-left: var(--space-3);
-  border-left: 3px solid var(--color-line);
 }
 
 .kpis dt {

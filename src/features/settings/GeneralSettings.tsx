@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { updateSettings, type SettingsPatch } from '@/data';
-import type { AppLocale, DateFormat, Theme } from '@/domain/model';
+import { CURRENCIES, type AppLocale, type DateFormat, type Theme } from '@/domain/model';
 import { T, useT } from '@/i18n';
 import { useFormat } from '@/i18n/format';
 import { Field, InfoTip, Section, Select, Switch, TextInput, toast } from '@/ui';
@@ -13,8 +13,6 @@ const LANGUAGES: readonly { value: AppLocale; label: string; lang: string }[] = 
   { value: 'fr-FR', label: 'Français', lang: 'fr' },
   { value: 'en-GB', label: 'English', lang: 'en' },
 ];
-
-const CURRENCIES = ['EUR', 'CHF', 'GBP', 'USD', 'CAD', 'MAD', 'XOF', 'JPY'];
 
 export default function GeneralSettings(): ReactNode {
   const t = useT();
@@ -100,10 +98,10 @@ export default function GeneralSettings(): ReactNode {
           </Select>
         </Field>
         <Switch
-          label={<T id="settings.autoRenew" />}
-          description={<T id="settings.autoRenewHint" />}
-          checked={settings.budgetAutoRenew}
-          onChange={(budgetAutoRenew) => save({ budgetAutoRenew })}
+          label={<T id="general.carryOver" />}
+          description={<T id="general.carryOverHint" />}
+          checked={settings.carryOver}
+          onChange={(carryOver) => save({ carryOver })}
         />
       </Section>
       <Section title={<T id="settings.backupSection" />} panel>

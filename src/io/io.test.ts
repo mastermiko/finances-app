@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { strToU8, zipSync } from 'fflate';
+import { SCHEMA_VERSION } from '@/domain/model';
 import { account, category, exportData, operation, tag } from '@/test/factories';
 import { canonicalJson, sha256Hex, toHex } from './checksum';
 import { escapeFormula, needsFormulaEscape } from './sanitize';
@@ -16,7 +16,6 @@ import {
   suggestMapping,
   tableToCsv,
 } from './csv/csv';
-import { parseOfx, parseQif } from './bank/ofx-qif';
 import {
   DecryptionError,
   decryptText,
@@ -32,15 +31,6 @@ import {
   parseExportJson,
   serializeExport,
 } from './json/export-json';
-import { columnLetter, excelSerial, writeXlsx } from './xlsx/xlsx-writer';
-import { readWorkbook, XlsxError } from './xlsx/xlsx-reader';
-import {
-  interpretFinancesWorkbook,
-  parseSheetAmount,
-  parseSheetDate,
-} from './xlsx/finances-workbook';
-import { isZip, listZipEntries, readZipTextEntries, ZipError } from './xlsx/zip';
-import { categoriesSheet, monthlySummarySheet, operationsSheet } from './tabular';
 import { ioApi } from './workers/io-api';
 
 const meta = { fileName: 'f', fileHash: '0'.repeat(64), currency: 'EUR' };
@@ -199,32 +189,6 @@ describe('CSV', () => {
   });
 });
 
-describe('OFX and QIF', () => {
-  it('reads OFX 1.x (SGML) and 2.x (XML) transactions', () => {
-    const sgml = `OFXHEADER:100\n<OFX><BANKTRANLIST>\n<STMTTRN>\n<TRNTYPE>DEBIT\n<DTPOSTED>20261001120000\n<TRNAMT>-2.50\n<FITID>A1\n<NAME>CAFE &amp; CO\n<MEMO>CB 01/10\n</STMTTRN>\n<STMTTRN><DTPOSTED>20261002<TRNAMT>1240,00<FITID>A2<NAME>SALAIRE</STMTTRN>\n<STMTTRN><DTPOSTED>bad<TRNAMT>1</STMTTRN><STMTTRN><DTPOSTED>20261003<TRNAMT>0</STMTTRN></BANKTRANLIST></OFX>`;
-    const parsed = parseOfx(sgml, meta);
-    expect(parsed.rows.map((r) => [r.date, r.amountMinor, r.label, r.note, r.externalId])).toEqual([
-      ['2026-10-01', -250, 'CAFE & CO', 'CB 01/10', 'A1'],
-      ['2026-10-02', 124000, 'SALAIRE', '', 'A2'],
-    ]);
-    expect(parsed.rejected.map((r) => r.reason)).toEqual(['invalidDate', 'zeroAmount']);
-  });
-
-  it('reads QIF with French dates', () => {
-    const qif =
-      '!Type:Bank\nD23/10/2026\nT-12,50\nPBoulangerie\nMPain\nLAlimentation:Pain\n^\nD31/02/2026\nT1\n^\nD24/10/2026\nT0\n^\nD25/10/2026\nU100.00\nPVirement\n';
-    const parsed = parseQif(qif, meta);
-    expect(
-      parsed.rows.map((r) => [r.date, r.amountMinor, r.label, r.categoryName, r.note]),
-    ).toEqual([
-      ['2026-10-23', -1250, 'Boulangerie', 'Alimentation', 'Pain'],
-      ['2026-10-25', 10000, 'Virement', null, ''],
-    ]);
-    expect(parsed.rejected.map((r) => r.reason)).toEqual(['invalidDate', 'zeroAmount']);
-    expect(parseQif('D10/23/2026\nT1\n^', meta).rows[0]?.date).toBe('2026-10-23');
-  });
-});
-
 describe('encrypted backup', () => {
   it('encrypts with AES-GCM and refuses a wrong password', async () => {
     const text = await encryptText('{"secret":1}', 'correct horse', 100_000);
@@ -263,7 +227,7 @@ describe('JSON export', () => {
     const data = exportData();
     const first = await serializeExport(data, '1.0.0', '2026-10-23T10:00:00.000Z');
     expect(
-      first.text.startsWith('{"format":"finances-app","schemaVersion":1,"appVersion":"1.0.0"'),
+      first.text.startsWith('{"format":"finances-app","schemaVersion":2,"appVersion":"1.0.0"'),
     ).toBe(true);
     const parsed = await parseExportJson(first.text);
     expect(parsed.ok).toBe(true);
@@ -289,7 +253,7 @@ describe('JSON export', () => {
     const newer = JSON.stringify({ ...JSON.parse(text), schemaVersion: 99 });
     expect(await parseExportJson(newer)).toEqual({
       ok: false,
-      issue: { code: 'tooNew', fileVersion: 99, appVersion: 1 },
+      issue: { code: 'tooNew', fileVersion: 99, appVersion: SCHEMA_VERSION },
     });
     const invalid = JSON.stringify({
       ...JSON.parse(text),
@@ -323,172 +287,7 @@ describe('JSON export', () => {
   });
 });
 
-describe('XLSX writer and reader', () => {
-  it('writes a workbook the reader reads back, text never as formula', () => {
-    const bytes = writeXlsx(
-      [
-        {
-          name: 'Opérations/Test',
-          columns: [
-            { header: 'Date' },
-            { header: 'Montant' },
-            { header: 'Libellé' },
-            { header: 'Taux' },
-            { header: 'N' },
-          ],
-          rows: [
-            [
-              { t: 'date', v: '2026-10-23' },
-              { t: 'money', v: -12.5 },
-              { t: 'text', v: '=1+1 & <b>' },
-              { t: 'percent', v: 0.25 },
-              { t: 'number', v: 3 },
-            ],
-            [null, { t: 'money', v: Number.NaN }, { t: 'text', v: 'Café' }, null, null],
-          ],
-        },
-        { name: 'Opérations/Test', columns: [{ header: 'A' }], rows: [] },
-      ],
-      { currencySymbol: '€' },
-    );
-    const wb = readWorkbook(bytes);
-    expect(wb.sheets.map((s) => s.name)).toEqual(['Opérations Test', 'Opérations Test (2)']);
-    const sheet = wb.sheets[0];
-    expect(sheet?.cells.get('A2')?.value).toEqual({ type: 'number', value: 46318 });
-    expect(sheet?.cells.get('B2')?.value).toEqual({ type: 'number', value: -12.5 });
-    expect(sheet?.cells.get('C2')).toMatchObject({
-      value: { type: 'string', value: '=1+1 & <b>' },
-      formula: null,
-    });
-    expect(sheet?.cells.has('B3')).toBe(false);
-    expect(wb.hasMacros).toBe(false);
-    expect(excelSerial('1900-03-01')).toBe(61);
-    expect(excelSerial('bad')).toBeNull();
-    expect(columnLetter(0)).toBe('A');
-    expect(columnLetter(27)).toBe('AB');
-  });
-
-  it('reads shared strings, rich text, inline strings, booleans, errors and formulas without values', () => {
-    const files = {
-      '[Content_Types].xml': strToU8(
-        '<Types><Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/></Types>',
-      ),
-      'xl/workbook.xml': strToU8(
-        '<workbook xmlns:r="r"><workbookPr date1904="1"/><sheets><sheet name="Janvier2026" sheetId="1" r:id="rId1"/><sheet name="Notes" sheetId="2" r:id="rId2"/></sheets></workbook>',
-      ),
-      'xl/_rels/workbook.xml.rels': strToU8(
-        '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="/xl/worksheets/sheet2.xml"/></Relationships>',
-      ),
-      'xl/sharedStrings.xml': strToU8(
-        '<sst><si><t>Date</t></si><si><r><t>Mon</t></r><r><t xml:space="preserve">tant </t></r></si><si><t>Aucune</t></si><si><t>Revenu</t></si></sst>',
-      ),
-      'xl/worksheets/sheet1.xml': strToU8(
-        '<worksheet><sheetData>' +
-          '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="inlineStr"><is><t>Type de dépense</t></is></c><c r="D1" t="inlineStr"><is><t>Libellé</t></is></c><c r="G2"><v>100</v></c></row>' +
-          '<row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2"><f>-(10+5.3)</f></c><c r="C2" t="inlineStr"><is><t>Loisirs</t></is></c><c r="D2" t="str"><f>A1</f><v>Ciné</v></c><c r="F2"><v>80</v></c></row>' +
-          '<row r="3"><c r="A3"><v>1</v></c><c r="B3" t="s"><v>3</v></c><c r="C3" t="b"><v>1</v></c><c r="D3" t="e"><v>#REF!</v></c></row>' +
-          '<row r="4"><c r="A4"><v>2</v></c><c r="B4"><f>Feuil2!A1</f></c></row>' +
-          '</sheetData></worksheet>',
-      ),
-      'xl/worksheets/sheet2.xml': strToU8('<worksheet><sheetData/></worksheet>'),
-      'xl/vbaProject.bin': new Uint8Array([1, 2, 3]),
-    };
-    const bytes = zipSync(files);
-    expect(listZipEntries(bytes)).toContain('xl/vbaProject.bin');
-    const wb = readWorkbook(bytes);
-    expect(wb.date1904).toBe(true);
-    expect(wb.hasMacros).toBe(true);
-    const parsed = interpretFinancesWorkbook(wb, meta);
-    expect(parsed.rows).toHaveLength(1);
-    expect(parsed.rows[0]).toMatchObject({
-      date: null,
-      amountMinor: -1530,
-      amountExpression: '-(10+5.3)',
-      categoryName: 'Loisirs',
-      label: 'Ciné',
-      period: '2026-01',
-    });
-    expect(parsed.rejected.map((r) => [r.source.row, r.reason])).toEqual([
-      [3, 'invalidAmount'],
-      [4, 'formulaNotEvaluable'],
-    ]);
-    expect(parsed.warnings.map((w) => w.code)).toEqual([
-      'sheetIgnored',
-      'formulaEvaluated',
-      'controlMismatch',
-    ]);
-    expect(parsed.controls?.[0]).toMatchObject({
-      computedClosingMinor: 8470,
-      closingCellMinor: 8000,
-      differenceMinor: 470,
-    });
-    expect(parsed.openingBalanceMinor).toBe(10000);
-  });
-
-  it('parses spreadsheet dates and amounts defensively', () => {
-    const cell = (value: unknown, formula: string | null = null) => ({
-      ref: 'A1',
-      value: value as never,
-      formula,
-    });
-    expect(parseSheetDate(cell({ type: 'string', value: '30/10/2025' }), false)).toEqual({
-      kind: 'date',
-      date: '2025-10-30',
-    });
-    expect(parseSheetDate(cell({ type: 'string', value: '2025-10-30' }), false)).toEqual({
-      kind: 'date',
-      date: '2025-10-30',
-    });
-    expect(parseSheetDate(cell({ type: 'string', value: '31/02/25' }), false)).toEqual({
-      kind: 'invalid',
-    });
-    expect(parseSheetDate(cell({ type: 'string', value: 'sans date' }), false)).toEqual({
-      kind: 'undated',
-    });
-    expect(parseSheetDate(cell({ type: 'string', value: '  ' }), false)).toEqual({
-      kind: 'missing',
-    });
-    expect(parseSheetDate(cell({ type: 'boolean', value: true }), false)).toEqual({
-      kind: 'invalid',
-    });
-    expect(parseSheetDate(undefined, false)).toEqual({ kind: 'missing' });
-    expect(parseSheetDate(cell({ type: 'number', value: 0 }), false)).toEqual({ kind: 'invalid' });
-    expect(parseSheetAmount(cell({ type: 'string', value: '12,5' }))).toEqual({
-      ok: true,
-      minor: 1250,
-      expression: null,
-      evaluated: false,
-    });
-    expect(parseSheetAmount(cell({ type: 'string', value: 'abc' }))).toEqual({
-      ok: false,
-      reason: 'invalidAmount',
-    });
-    expect(parseSheetAmount(cell({ type: 'string', value: ' ' }))).toEqual({
-      ok: false,
-      reason: 'noAmount',
-    });
-    expect(parseSheetAmount(cell({ type: 'number', value: 0 }))).toEqual({
-      ok: false,
-      reason: 'zeroAmount',
-    });
-  });
-
-  it('refuses non-zip, DTDs and corrupt archives', () => {
-    expect(isZip(new Uint8Array([1, 2, 3, 4, 5]))).toBe(false);
-    expect(() => readWorkbook(new Uint8Array([1, 2, 3, 4, 5]))).toThrow(XlsxError);
-    expect(() => readZipTextEntries(new Uint8Array([1, 2]), () => true)).toThrow(ZipError);
-    const dtd = zipSync({
-      'xl/workbook.xml': strToU8('<!DOCTYPE x [<!ENTITY a "b">]><workbook/>'),
-    });
-    expect(() => readWorkbook(dtd)).toThrow(/unsafe/);
-    const noWorkbook = zipSync({ 'a.txt': strToU8('x') });
-    expect(() => readWorkbook(noWorkbook)).toThrow(/notXlsx/);
-    const corrupt = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0, 0, 0, 0, 0, 0]);
-    expect(() => listZipEntries(corrupt)).toThrow(ZipError);
-  });
-});
-
-describe('tabular projections and worker API', () => {
+describe('worker API', () => {
   const acc = account();
   const food = category({ name: 'Alimentation' });
   const sub = category({ name: 'Café', parentId: food.id });
@@ -512,26 +311,13 @@ describe('tabular projections and worker API', () => {
   ];
   const ctx = { categories: [food, sub, income], accounts: [acc], tags: [], currency: 'EUR' };
 
-  it('builds the monthly summary with gaps filled and roll-up', () => {
-    const summary = monthlySummarySheet(ops, ctx);
-    expect(summary.rows).toHaveLength(3);
-    expect(summary.rows[0]?.[6]).toEqual({ t: 'money', v: 2.5 });
-    expect(summary.rows[2]?.[5]).toEqual({ t: 'percent', v: 1 });
-    expect(categoriesSheet(ops, ctx).rows[1]?.[1]).toEqual({ t: 'text', v: 'Alimentation' });
-    expect(operationsSheet(ops, ctx).rows).toHaveLength(2);
-  });
-
   it('exposes every function through the worker API', async () => {
-    const bytes = await ioApi.buildXlsx(ops, ctx, '€');
-    expect(isZip(bytes)).toBe(true);
     expect(await ioApi.hash(new Uint8Array([1]))).toHaveLength(64);
     expect(await ioApi.buildCsv(ops, ctx)).toContain('Café');
     const table = await ioApi.parseCsvTable('Date;Montant;Libellé\n01/10/2026;-1,00;A\n', true);
     const m = suggestMapping(table);
     expect((await ioApi.applyCsvMapping(table, m, meta)).rows).toHaveLength(1);
     expect((await ioApi.parseOwnCsv(table, meta)).rows).toHaveLength(0);
-    expect((await ioApi.parseOfx('', meta)).rows).toEqual([]);
-    expect((await ioApi.parseQif('', meta)).rows).toEqual([]);
     const { text, checksum } = await ioApi.serializeExport(
       exportData(),
       '1.0.0',

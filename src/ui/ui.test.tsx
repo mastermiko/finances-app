@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -18,12 +18,11 @@ import {
   IconButton,
   InfoTip,
   Menu,
-  MonthSwitcher,
+  MonthTitle,
   Section,
   Segmented,
   Skeleton,
   Switch,
-  Tabs,
   TextInput,
   toast,
   Toaster,
@@ -89,10 +88,10 @@ describe('Button and fields', () => {
 });
 
 describe('Display components', () => {
-  it('amounts carry a sign icon, gauges are meters, badges, empty states and skeletons render', () => {
+  it('amounts, gauges as meters, badges, empty states and skeletons render', () => {
     render(
       <>
-        <Amount minor={-1250} formatted="−12,50 €" kind="expense" srLabel="moins douze" />
+        <Amount minor={-1250} formatted="12,50 €" kind="expense" />
         <Amount minor={1250} formatted="+12,50 €" planned />
         <Amount minor={-500} formatted="−5,00 €" kind="transfer" />
         <Gauge ratio={1.4} level="over" label="Budget" valueText="140 %" marker={0.5} />
@@ -118,7 +117,7 @@ describe('Display components', () => {
         <ColorSwatch color="#2a78d6" />
       </>,
     );
-    expect(screen.getByText('moins douze')).toBeInTheDocument();
+    expect(screen.getByText('12,50 €')).toBeInTheDocument();
     expect(screen.getByRole('meter', { name: 'Budget' })).toHaveAttribute('aria-valuenow', '100');
     expect(screen.getByRole('heading', { name: 'Vide' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Titre', level: 3 })).toBeInTheDocument();
@@ -142,55 +141,42 @@ describe('Display components', () => {
     expect(screen.queryByText('Contenu d’aide')).not.toBeInTheDocument();
   });
 
-  it('tabs support arrow keys and month switcher buttons', async () => {
-    const onPrev = vi.fn();
-    const onLabel = vi.fn();
-    function T(): React.ReactNode {
-      const [v, setV] = useState<'a' | 'b' | 'c'>('a');
-      return (
-        <Tabs
-          idPrefix="t"
-          label="Onglets"
-          value={v}
-          onChange={setV}
-          items={[
-            { value: 'a', label: 'A' },
-            { value: 'b', label: 'B' },
-            { value: 'c', label: 'C' },
-          ]}
-        />
-      );
-    }
+  it('the month title opens a picker, and steps with the arrows', async () => {
+    const onChange = vi.fn();
     render(
-      <>
-        <T />
-        <MonthSwitcher
-          label="Octobre"
-          previousLabel="Préc"
-          nextLabel="Suiv"
-          onPrevious={onPrev}
-          onNext={vi.fn()}
-          onLabelClick={onLabel}
-          labelHint="retour"
-        />
-        <MonthSwitcher
-          label="Nov"
-          previousLabel="P2"
-          nextLabel="S2"
-          onPrevious={vi.fn()}
-          onNext={vi.fn()}
-        />
-      </>,
+      <MonthTitle
+        page="Accueil"
+        period="2026-01"
+        current="2026-03"
+        onChange={onChange}
+        format={(p) => `mois ${p}`}
+        monthName={(m) => `m${m}`}
+        labels={{
+          choose: 'Choisir',
+          previous: 'Préc',
+          next: 'Suiv',
+          previousYear: 'Année préc',
+          nextYear: 'Année suiv',
+          today: 'Ce mois',
+          close: 'Fermer',
+        }}
+      />,
     );
-    screen.getByRole('tab', { name: 'A' }).focus();
-    await userEvent.keyboard('{ArrowLeft}');
-    expect(screen.getByRole('tab', { name: 'C' })).toHaveAttribute('aria-selected', 'true');
-    await userEvent.keyboard('{ArrowRight}{Home}');
-    expect(screen.getByRole('tab', { name: 'A' })).toHaveAttribute('aria-selected', 'true');
     await userEvent.click(screen.getByRole('button', { name: 'Préc' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Octobre' }));
-    expect(onPrev).toHaveBeenCalled();
-    expect(onLabel).toHaveBeenCalled();
+    expect(onChange).toHaveBeenLastCalledWith('2025-12');
+    await userEvent.click(screen.getByRole('button', { name: 'Suiv' }));
+    expect(onChange).toHaveBeenLastCalledWith('2026-02');
+    await userEvent.click(screen.getByRole('button', { name: 'mois 2026-01' }));
+    const dialog = screen.getByRole('dialog');
+    const cell = (name: string) => within(dialog).getByRole('button', { name });
+    expect(cell('mois 2026-01')).toHaveAttribute('aria-pressed', 'true');
+    expect(cell('mois 2026-03')).toHaveAttribute('aria-current', 'date');
+    await userEvent.click(cell('Année suiv'));
+    await userEvent.click(cell('mois 2027-06'));
+    expect(onChange).toHaveBeenLastCalledWith('2027-06');
+    await userEvent.click(screen.getByRole('button', { name: 'mois 2026-01' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Ce mois' }));
+    expect(onChange).toHaveBeenLastCalledWith('2026-03');
   });
 });
 

@@ -133,6 +133,7 @@ export const accountSchema = z.object({
 // ---------------------------------------------------------------------------
 // Import batch
 
+// Excel, OFX and QIF imports are gone, but histories created with them keep that origin.
 export const importSourceSchema = z.enum(['xlsm', 'xlsx', 'csv', 'json', 'ofx', 'qif']);
 
 export const importBatchSchema = z.object({
@@ -164,6 +165,10 @@ export const settingsSchema = z.object({
   budgetMonthStartDay: z.number().int().min(1).max(28),
   /** Effective budget of a month without its own envelopes = latest previous envelopes. */
   budgetAutoRenew: z.boolean(),
+  /** Show the spending caps per category (the envelopes of version 1). */
+  showCaps: z.boolean(),
+  /** What was left at the end of the previous month is added to what can be spent. */
+  carryOver: z.boolean(),
   backupReminderDays: z.number().int().min(0).max(365),
   lastBackupAt: timestampSchema.nullable(),
   defaultAccountId: uuidSchema.nullable(),
@@ -200,10 +205,17 @@ export const recurrenceSchema = z.object({
   /** RFC 5545 RRULE subset, e.g. "FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=5" */
   rule: z.string().min(6).max(200),
   dtstart: civilDateSchema,
-  /** Generated operations have no date (monthly fixed charge, like "Aucune"). */
+  /** Generated operations have no date: the usual case of a fixed charge. */
   undated: z.boolean(),
+  /** The amount changes every time: it is asked for when the charge is ticked. */
+  variableAmount: z.boolean(),
+  /** Months in which the charge does not apply ("skip this month"). */
+  skippedPeriods: z.array(periodSchema).max(600),
+  /** Not ticked by the end of the month = counted as paid (fixed amounts only). */
+  settleAtPeriodEnd: z.boolean(),
   /** Next occurrence not generated yet; null when the rule is exhausted. */
   nextDate: civilDateSchema.nullable(),
+  /** Paid by itself on its date (dated charges). */
   autoConfirm: z.boolean(),
   active: z.boolean(),
   ...timestamps,

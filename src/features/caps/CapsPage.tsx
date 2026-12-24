@@ -10,31 +10,19 @@ import type { Category } from '@/domain/model';
 import { copyPreviousBudgets, deleteBudget, setBudget } from '@/data';
 import { T, useT } from '@/i18n';
 import { useFormat } from '@/i18n/format';
-import {
-  Amount,
-  Badge,
-  Button,
-  CategoryIcon,
-  Gauge,
-  InfoTip,
-  MonthSwitcher,
-  Section,
-  Switch,
-  TextInput,
-  toast,
-} from '@/ui';
-import { PageHeader } from '@/app/Layout';
+import { Badge, Button, Checkbox, ColorSwatch, Gauge, TextInput, toast } from '@/ui';
 import { useSwipe } from '../shared/hooks';
 import { reportError } from '../shared/actions';
 import { useAppData } from '../shared/app-data';
-import styles from './BudgetPage.module.css';
+import { MonthHeader } from '../shared/MonthHeader';
+import styles from './CapsPage.module.css';
 
-export function BudgetPage(): ReactNode {
+/** Optional spending caps, for the whole month and per category (the envelopes of version 1). */
+export function CapsPage(): ReactNode {
   const t = useT();
-  const fmt = useFormat();
   const data = useAppData();
-  const search = useSearch({ from: '/budget' });
-  const navigate = useNavigate({ from: '/budget' });
+  const search = useSearch({ from: '/caps' });
+  const navigate = useNavigate({ from: '/caps' });
   const period = search.m ?? data.currentPeriod;
   const setPeriod = (p: string): void =>
     void navigate({ search: { m: p === data.currentPeriod ? undefined : p } });
@@ -70,42 +58,37 @@ export function BudgetPage(): ReactNode {
 
   return (
     <div {...swipe}>
-      <PageHeader
-        title={<T id="budget.title" />}
+      <MonthHeader
+        page="caps.title"
+        period={period}
+        onChange={setPeriod}
         actions={
           hasPrevious ? (
             <Button
+              variant="ghost"
               icon={<Copy />}
               onClick={() => {
                 void copyPreviousBudgets(period)
-                  .then((n) => toast(t('budget.copied', { count: n }), { tone: 'success' }))
+                  .then((n) => toast(t('caps.copied', { count: n }), { tone: 'success' }))
                   .catch((e: unknown) => reportError(e, t));
               }}
             >
-              <T id="budget.copyPrevious" />
+              <T id="caps.copyPrevious" />
             </Button>
-          ) : undefined
+          ) : null
         }
-      >
-        <MonthSwitcher
-          label={fmt.period(period)}
-          previousLabel={t('common.previousMonth')}
-          nextLabel={t('common.nextMonth')}
-          onPrevious={() => setPeriod(addPeriods(period, -1))}
-          onNext={() => setPeriod(addPeriods(period, 1))}
-        />
-      </PageHeader>
+      />
 
+      <h2 className={styles.title}>
+        <T id="caps.title" />
+      </h2>
       <p className={styles.intro}>
-        <T id="budget.intro" />{' '}
-        <InfoTip label={t('budget.helpLabel')}>
-          <T id="budget.help" />
-        </InfoTip>
+        <T id="caps.intro" />
       </p>
 
-      <Section title={<T id="budget.globalTitle" />} panel>
-        <EnvelopeRow
-          label={t('budget.global')}
+      <div className={styles.global}>
+        <CapRow
+          label={t('caps.global')}
           categoryId={null}
           period={period}
           line={lineFor(null)}
@@ -114,27 +97,13 @@ export function BudgetPage(): ReactNode {
             effectiveBudget(data.budgets, period, null, settings.budgetAutoRenew)?.rollover ?? false
           }
         />
-      </Section>
+      </div>
 
-      <Section
-        title={<T id="budget.categoriesTitle" />}
-        panel
-        actions={
-          <p className={styles.total}>
-            <T
-              id="budget.totals"
-              values={{
-                envelopes: fmt.money(overview.totalEnvelopeMinor, { sign: 'never' }),
-                spent: fmt.money(overview.totalSpentMinor, { sign: 'never' }),
-              }}
-            />
-          </p>
-        }
-      >
+      <section aria-label={t('caps.byCategory')}>
         <ul className={styles.list} role="list">
           {tree.map((node) => (
             <li key={node.category.id} className={node.depth > 0 ? styles.child : undefined}>
-              <EnvelopeRow
+              <CapRow
                 category={node.category}
                 label={node.category.name}
                 categoryId={node.category.id}
@@ -152,12 +121,12 @@ export function BudgetPage(): ReactNode {
             </li>
           ))}
         </ul>
-      </Section>
+      </section>
     </div>
   );
 }
 
-function EnvelopeRow({
+function CapRow({
   label,
   category,
   categoryId,
@@ -210,13 +179,13 @@ function EnvelopeRow({
   return (
     <div className={styles.row}>
       <div className={styles.rowHead}>
-        {category ? <CategoryIcon icon={category.icon} color={category.color} size="sm" /> : null}
+        {category ? <ColorSwatch color={category.color} /> : null}
         <label htmlFor={inputId} className={styles.name}>
           {label}
         </label>
         {line?.inherited && line.sourcePeriod ? (
           <Badge>
-            <T id="budget.inherited" values={{ month: fmt.period(line.sourcePeriod) }} />
+            <T id="caps.inherited" values={{ month: fmt.period(line.sourcePeriod) }} />
           </Badge>
         ) : null}
         <div className={styles.inputWrap}>
@@ -252,44 +221,38 @@ function EnvelopeRow({
           <Gauge
             ratio={line.ratio}
             level={line.level}
-            label={t('budget.gaugeLabel', { name: label })}
-            valueText={t('dashboard.spentOf', {
-              spent: fmt.money(line.spentMinor, { sign: 'never' }),
-              total: fmt.money(line.availableMinor, { sign: 'never' }),
+            label={t('caps.gauge', { name: label })}
+            valueText={t('caps.spentOf', {
+              spent: fmt.round(line.spentMinor),
+              total: fmt.round(line.availableMinor),
             })}
           />
           <div className={styles.rowFoot}>
             <span>
               <T
-                id="budget.spent"
-                values={{ amount: fmt.money(line.spentMinor, { sign: 'never' }) }}
+                id="caps.spentOf"
+                values={{
+                  spent: fmt.round(line.spentMinor),
+                  total: fmt.round(line.availableMinor),
+                }}
               />
-              {line.carryMinor !== 0 ? (
-                <>
-                  {' · '}
-                  <T id="budget.carry" values={{ amount: fmt.money(line.carryMinor) }} />
-                </>
-              ) : null}
             </span>
             <span className={styles.remaining}>
-              <T id="budget.remaining" />{' '}
-              <Amount
-                minor={line.remainingMinor}
-                formatted={fmt.money(line.remainingMinor)}
-                showIcon={line.remainingMinor < 0}
+              <T
+                id={line.remainingMinor < 0 ? 'caps.overBy' : 'caps.remaining'}
+                values={{ amount: fmt.round(Math.abs(line.remainingMinor)) }}
               />
             </span>
           </div>
-          <Switch
-            label={<T id="budget.rollover" />}
-            description={<T id="budget.rolloverHint" />}
+          <Checkbox
+            label={<T id="caps.rollover" />}
             checked={line.rollover}
             onChange={(checked) => void save(checked)}
           />
         </>
       ) : spent > 0 ? (
         <p className={styles.rowFoot}>
-          <T id="budget.spent" values={{ amount: fmt.money(spent, { sign: 'never' }) }} />
+          <T id="caps.spent" values={{ amount: fmt.round(spent) }} />
         </p>
       ) : null}
     </div>

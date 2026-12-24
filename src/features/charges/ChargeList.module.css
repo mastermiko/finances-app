@@ -1,0 +1,104 @@
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 54px;
+  padding: var(--space-1) 0;
+  border: 0;
+  border-bottom: 1px solid var(--color-line);
+  background: none;
+  text-align: left;
+}
+
+li:last-child > .row {
+  border-bottom-color: transparent;
+}
+
+.box {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 2px solid var(--color-line-strong);
+  border-radius: 9px;
+  color: var(--color-accent-ink);
+}
+
+.box svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 3.4;
+}
+
+@media (hover: hover) {
+  .row:hover .box {
+    border-color: var(--color-accent);
+  }
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.detail {
+  margin-left: var(--space-2);
+  font-weight: var(--weight-regular);
+  color: var(--color-ink-muted);
+}
+
+.amount {
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.chevron {
+  width: 20px;
+  height: 20px;
+  color: var(--color-ink-muted);
+}
+
+.row[data-state='paid'] .box {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+}
+
+.row[data-state='paid'],
+.row[data-state='skipped'] {
+  color: var(--color-ink-muted);
+}
+
+.row[data-state='upcoming'] .box {
+  border-style: dashed;
+}
+
+.row[data-state='skipped'] .box {
+  color: var(--color-ink-muted);
+}
+
+.row[data-state='skipped'] .amount {
+  text-decoration: line-through;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .box {
+    transition:
+      background-color var(--duration-fast) var(--ease-out),
+      border-color var(--duration-fast) var(--ease-out);
+  }
+}
+
+.amountForm {
+  display: grid;
+  gap: var(--space-4);
+}

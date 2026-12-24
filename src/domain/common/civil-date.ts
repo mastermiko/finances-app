@@ -192,17 +192,3 @@ export function periodBounds(period: Period, startDay = 1): { start: CivilDate; 
 export function periodOfToday(today: CivilDate, startDay = 1): Period {
   return periodOfDate(today, startDay);
 }
-
-/**
- * Converts an Excel serial date (1900 date system, with the Lotus leap-year bug)
- * or 1904 system to a civil date.
- */
-export function civilDateFromExcelSerial(serial: number, date1904 = false): CivilDate | null {
-  if (!Number.isFinite(serial)) return null;
-  const whole = Math.floor(serial);
-  if (date1904) return fromDayNumber(whole + daysFromCivil({ y: 1904, m: 1, d: 1 }));
-  if (whole < 1) return null;
-  // Serial 60 is the non-existent 1900-02-29; serials > 60 are shifted by one day.
-  const offset = whole > 60 ? whole - 1 : whole;
-  return fromDayNumber(daysFromCivil({ y: 1899, m: 12, d: 31 }) + offset);
-}

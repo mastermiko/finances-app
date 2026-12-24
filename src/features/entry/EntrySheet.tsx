@@ -7,8 +7,9 @@ import {
   type ReactNode,
   type SubmitEvent,
 } from 'react';
-import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, Copy, Trash2 } from 'lucide-react';
-import { addDays, addPeriods } from '@/domain/common/civil-date';
+import { ChevronDown, Copy, Delete, Trash2, X } from 'lucide-react';
+import { addDays, addPeriods, periodOfDate } from '@/domain/common/civil-date';
+import { matchCharge, monthOverview } from '@/domain/charges/charges';
 import { labelKey } from '@/domain/common/text';
 import { evaluateAmountExpression } from '@/domain/money/expression';
 import { currencyExponent } from '@/domain/money/money';
@@ -30,6 +31,8 @@ import {
   kvDelete,
   kvGet,
   kvSet,
+  payOccurrence,
+  putOperations,
   softDeleteOperations,
   today,
   updateOperation,
@@ -38,12 +41,12 @@ import { T, useT, type MessageId } from '@/i18n';
 import { useFormat } from '@/i18n/format';
 import {
   Button,
-  CategoryIcon,
   Checkbox,
+  ColorSwatch,
   Combobox,
   Dialog,
   Field,
-  Segmented,
+  IconButton,
   Select,
   TextArea,
   TextInput,
@@ -51,6 +54,7 @@ import {
 } from '@/ui';
 import { useUi } from '../shared/ui-store';
 import { deleteWithUndo, duplicateWithUndo, reportError } from '../shared/actions';
+import { useMediaQuery } from '../shared/hooks';
 import { CategoryPicker } from '../shared/CategoryPicker';
 import { useAppData } from '../shared/app-data';
 import styles from './EntrySheet.module.css';
@@ -65,14 +69,19 @@ import {
 } from './entry-form';
 
 const DRAFT_KEY = 'entryDraft';
-const OPERATORS = [
-  { insert: '+', label: '+' },
-  { insert: '-', label: '−' },
-  { insert: 'x', label: '×' },
-  { insert: '/', label: '÷' },
-  { insert: '(', label: '(' },
-  { insert: ')', label: ')' },
-] as const;
+/** Keypad: digits, and the operations of the amount field ("12,5+3"). */
+const KEYS = ['1', '2', '3', '+', '4', '5', '6', '-', '7', '8', '9', 'x', ',', '0', 'back', '/'];
+const KEY_TEXT: Readonly<Record<string, string>> = { '-': '−', x: '×', '/': '÷' };
+const KEY_LABELS: Readonly<Record<string, MessageId>> = {
+  '+': 'entry.key.plus',
+  '-': 'entry.key.minus',
+  x: 'entry.key.times',
+  '/': 'entry.key.divide',
+  ',': 'entry.key.comma',
+  back: 'entry.key.back',
+};
+/** Touch screens get the keypad; elsewhere the amount is typed. */
+const TOUCH_QUERY = '(pointer: coarse)';
 
 const AMOUNT_ERRORS: Record<string, MessageId> = {
   empty: 'entry.error.amountEmpty',
@@ -91,6 +100,7 @@ export function EntrySheet(): ReactNode {
       open={request !== null}
       onClose={close}
       size="sheet"
+      bare
       closeLabel={t('common.close')}
       title={request?.editId ? <T id="entry.editTitle" /> : <T id="entry.newTitle" />}
     >
@@ -98,6 +108,21 @@ export function EntrySheet(): ReactNode {
     </Dialog>
   );
 }
+
+interface EditedOperation {
+  readonly op: Operation;
+  readonly counterpart?: Operation;
+}
+
+function withCounterpart(op: Operation, all: readonly Operation[]): EditedOperation {
+  const counterpart = op.transferGroupId
+    ? all.find((o) => o.transferGroupId === op.transferGroupId && o.id !== op.id)
+    : undefined;
+  return counterpart ? { op, counterpart } : { op };
+}
+
+const hasDetails = (op: Operation): boolean =>
+  op.note !== '' || op.tagIds.length > 0 || op.status === 'planned';
 
 function EntryFormView(): ReactNode {
   const t = useT();
@@ -110,16 +135,31 @@ function EntryFormView(): ReactNode {
   const startDay = settings.budgetMonthStartDay;
   const formId = useId();
   const amountRef = useRef<HTMLInputElement>(null);
+  // The operation to edit is already in memory: filled from the first render, so that
+  // nothing typed right away can be overwritten by a later read.
+  const [opened] = useState(() => {
+    const op = editId ? data.operations.find((o) => o.id === editId) : undefined;
+    return op ? withCounterpart(op, data.operations) : null;
+  });
   const [form, setForm] = useState<EntryForm>(() =>
-    emptyForm(today(), data.defaultAccountId, startDay, request?.period),
+    opened
+      ? formFromOperation(opened.op, opened.counterpart, (m) => fmt.amountInput(m))
+      : emptyForm(today(), data.defaultAccountId, startDay, request?.period),
   );
   const [errors, setErrors] = useState<EntryError[]>([]);
   const [saving, setSaving] = useState(false);
   const [draftRestored, setDraftRestored] = useState(false);
-  const [editing, setEditing] = useState<{ op: Operation; counterpart?: Operation } | null>(null);
+  const [editing, setEditing] = useState<EditedOperation | null>(opened);
   const [newTag, setNewTag] = useState('');
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(opened !== null && hasDetails(opened.op));
+  const touch = useMediaQuery(TOUCH_QUERY);
+  /** A text field is being typed in: the keypad makes room for the device keyboard. */
+  const [typing, setTyping] = useState(false);
+  /** null = follow the default (ticked when the names agree). */
+  const [settle, setSettle] = useState<boolean | null>(null);
   const loaded = useRef(false);
+  /** Something was typed: a draft read meanwhile must not replace it. */
+  const touched = useRef(false);
   // Set while an entry is being saved: a draft save still pending (debounced) must not
   // write the form back after the save has deleted the draft.
   const draftBlocked = useRef(false);
@@ -128,15 +168,16 @@ function EntryFormView(): ReactNode {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      if (editId) {
+      if (opened) {
+        // Already filled.
+      } else if (editId) {
+        // Not among the live operations (restored from another screen, for instance).
         const op = await getOperation(editId);
         if (!op || cancelled) return;
-        const counterpart = op.transferGroupId
-          ? data.operations.find((o) => o.transferGroupId === op.transferGroupId && o.id !== op.id)
-          : undefined;
-        setEditing(counterpart ? { op, counterpart } : { op });
-        setForm(formFromOperation(op, counterpart, (m) => fmt.amountInput(m)));
-        setMoreOpen(op.note !== '' || op.tagIds.length > 0 || op.status === 'planned');
+        const found = withCounterpart(op, data.operations);
+        setEditing(found);
+        setForm(formFromOperation(found.op, found.counterpart, (m) => fmt.amountInput(m)));
+        setMoreOpen(hasDetails(op));
       } else if (request?.template) {
         const tpl = request.template;
         setForm((f) => ({
@@ -152,7 +193,12 @@ function EntryFormView(): ReactNode {
         }));
       } else {
         const draft = await kvGet<{ form: EntryForm; savedAt: string }>(DRAFT_KEY);
-        if (!cancelled && draft && (draft.form.amountText || draft.form.label)) {
+        if (
+          !cancelled &&
+          !touched.current &&
+          draft &&
+          (draft.form.amountText || draft.form.label)
+        ) {
           setForm({
             ...draft.form,
             accountId: accounts.some((a) => a.id === draft.form.accountId)
@@ -185,6 +231,7 @@ function EntryFormView(): ReactNode {
   }, [form, editId]);
 
   const update = (patch: Partial<EntryForm>): void => {
+    touched.current = true;
     setForm((f) => ({ ...f, ...patch }));
     if (errors.length > 0) setErrors([]);
   };
@@ -225,6 +272,60 @@ function EntryFormView(): ReactNode {
     [form.amountText, settings.currency],
   );
 
+  const signedMinor =
+    evaluated?.ok && evaluated.minor !== 0
+      ? (form.kind === 'income') !== form.refund
+        ? Math.abs(evaluated.minor)
+        : -Math.abs(evaluated.minor)
+      : 0;
+  const entryPeriod = form.undated
+    ? form.period
+    : form.date
+      ? periodOfDate(form.date, startDay)
+      : data.currentPeriod;
+
+  // An entry that looks like a charge still to pay should tick it, not add a second expense.
+  const recurrencesById = useMemo(
+    () => new Map(data.recurrences.map((r) => [r.id, r])),
+    [data.recurrences],
+  );
+  const match = useMemo(() => {
+    if (editId || signedMinor === 0 || form.kind === 'transfer') return null;
+    return matchCharge(
+      {
+        date: form.undated ? null : form.date || null,
+        period: entryPeriod,
+        amountMinor: signedMinor,
+        kind: form.kind,
+        categoryId: form.categoryId,
+        label: form.label,
+        accountId: form.accountId,
+      },
+      data.operations.filter((o) => o.status === 'planned' && o.recurrenceId !== null),
+      recurrencesById,
+    );
+  }, [editId, signedMinor, form, entryPeriod, data.operations, recurrencesById]);
+  const settling = match !== null && (settle ?? match.strength === 'label');
+
+  // What will be left this month once saved.
+  const left = useMemo(() => {
+    if (editId || signedMinor === 0 || form.kind === 'transfer') return null;
+    const month = monthOverview(data.operations, accounts, entryPeriod, settings.carryOver);
+    if (month.incomeMinor <= 0 && !settings.carryOver) return null;
+    const already = settling && match ? match.operation.amountMinor : 0;
+    return month.remainingMinor + signedMinor - already;
+  }, [
+    editId,
+    signedMinor,
+    form.kind,
+    data.operations,
+    accounts,
+    entryPeriod,
+    settings.carryOver,
+    settling,
+    match,
+  ]);
+
   const pickSuggestion = (s: LabelSuggestion): void => {
     setForm((f) => ({
       ...f,
@@ -259,19 +360,23 @@ function EntryFormView(): ReactNode {
     }
   };
 
-  const insertOperator = (op: string): void => {
+  const pressKey = (key: string): void => {
     const el = amountRef.current;
     const start = el?.selectionStart ?? form.amountText.length;
     const end = el?.selectionEnd ?? form.amountText.length;
-    const { text, caret } = insertAt(form.amountText, op, start, end);
-    update({ amountText: text });
+    const edit =
+      key !== 'back'
+        ? insertAt(form.amountText, key, start, end)
+        : insertAt(form.amountText, '', start === end ? Math.max(0, start - 1) : start, end);
+    update({ amountText: edit.text });
     window.requestAnimationFrame(() => {
       el?.focus();
-      el?.setSelectionRange(caret, caret);
+      el?.setSelectionRange(edit.caret, edit.caret);
     });
   };
 
   const levelsFor = (ops: readonly Operation[], period: string): Map<string | null, AlertLevel> => {
+    if (!settings.showCaps) return new Map();
     const overview = budgetOverview(
       {
         budgets: data.budgets,
@@ -287,6 +392,20 @@ function EntryFormView(): ReactNode {
     return map;
   };
 
+  const restart = (): void => {
+    setForm((f) => ({
+      ...emptyForm(today(), f.accountId, startDay),
+      kind: f.kind,
+      date: f.date,
+      undated: f.undated,
+      period: f.period,
+    }));
+    setDraftRestored(false);
+    draftBlocked.current = false;
+    amountRef.current?.focus();
+    setSettle(null);
+  };
+
   const submit = async (mode: 'close' | 'new'): Promise<void> => {
     const { errors: found, value } = validateForm(form, settings.currency, startDay);
     setErrors(found);
@@ -299,6 +418,21 @@ function EntryFormView(): ReactNode {
     setSaving(true);
     draftBlocked.current = true;
     try {
+      if (match && settling) {
+        const op = match.operation;
+        const previous = await payOccurrence(op.id, {
+          amountMinor: value.amountMinor,
+          date: value.date,
+        });
+        await kvDelete(DRAFT_KEY);
+        toast(t('charges.paidToast', { name: op.label }), {
+          tone: 'success',
+          action: { label: t('common.undo'), onAction: () => putOperations(previous) },
+        });
+        if (mode === 'new') restart();
+        else close();
+        return;
+      }
       const before = levelsFor(data.operations, value.period);
       let saved: Operation[] = [];
       const common = {
@@ -360,7 +494,7 @@ function EntryFormView(): ReactNode {
       if (!editing) {
         await kvDelete(DRAFT_KEY);
         const ids = saved.map((o) => o.id);
-        toast(t('toast.saved', { amount: fmt.money(saved[0]?.amountMinor ?? 0) }), {
+        toast(t('toast.saved', { amount: fmt.amount(saved[0]?.amountMinor ?? 0, form.kind) }), {
           tone: 'success',
           action: { label: t('common.undo'), onAction: () => void softDeleteOperations(ids) },
         });
@@ -378,8 +512,8 @@ function EntryFormView(): ReactNode {
         for (const key of keys) {
           const crossed = crossedThreshold(before.get(key) ?? 'none', after.get(key) ?? 'none');
           if (crossed) {
-            const name = key ? (categoriesById.get(key)?.name ?? '') : t('budget.global');
-            toast(t(crossed === 'over' ? 'budget.alert.over' : 'budget.alert.warn', { name }), {
+            const name = key ? (categoriesById.get(key)?.name ?? '') : t('caps.global');
+            toast(t(crossed === 'over' ? 'caps.alert.over' : 'caps.alert.warn', { name }), {
               tone: 'warning',
             });
             break;
@@ -387,16 +521,7 @@ function EntryFormView(): ReactNode {
         }
       }
       if (mode === 'new' && !editing) {
-        setForm((f) => ({
-          ...emptyForm(today(), f.accountId, startDay),
-          kind: f.kind,
-          date: f.date,
-          undated: f.undated,
-          period: f.period,
-        }));
-        setDraftRestored(false);
-        draftBlocked.current = false;
-        amountRef.current?.focus();
+        restart();
       } else {
         close();
       }
@@ -424,29 +549,22 @@ function EntryFormView(): ReactNode {
     (a) => !a.archived || a.id === form.accountId || a.id === form.toAccountId,
   );
   const isTransferEdit = editing?.op.kind === 'transfer';
-  const kindOptions = [
-    {
-      value: 'expense' as const,
-      label: t('kind.expense'),
-      icon: <ArrowDownRight aria-hidden="true" />,
-    },
-    {
-      value: 'income' as const,
-      label: t('kind.income'),
-      icon: <ArrowUpRight aria-hidden="true" />,
-    },
-    ...(accounts.length > 1
-      ? [
-          {
-            value: 'transfer' as const,
-            label: t('kind.transfer'),
-            icon: <ArrowLeftRight aria-hidden="true" />,
-          },
-        ]
-      : []),
-  ].filter((o) =>
-    editing ? (isTransferEdit ? o.value === 'transfer' : o.value !== 'transfer') : true,
-  );
+  const kinds: readonly OperationKind[] = editing
+    ? isTransferEdit
+      ? ['transfer']
+      : ['expense', 'income']
+    : accounts.length > 1
+      ? ['expense', 'income', 'transfer']
+      : ['expense', 'income'];
+  const dateText =
+    form.date === todayDate
+      ? t('home.todayTitle')
+      : form.date === addDays(todayDate, -1)
+        ? t('operations.yesterday')
+        : form.date
+          ? fmt.weekdayDate(form.date)
+          : t('entry.chooseDate');
+  const amountLength = form.amountText.length;
 
   return (
     // Ctrl/Cmd+Enter shortcut; the same action is available through the "Save and new" button.
@@ -461,229 +579,255 @@ function EntryFormView(): ReactNode {
           void submit('new');
         }
       }}
+      onFocus={(e) => {
+        const target: EventTarget = e.target;
+        if (touch) setTyping(target !== amountRef.current && isTextField(target));
+      }}
+      onBlur={() => setTyping(false)}
       noValidate
     >
-      {draftRestored ? (
-        <p className={styles.notice} role="status">
-          <T id="entry.draftRestored" />{' '}
-          <button
-            type="button"
-            className={styles.linkButton}
-            onClick={() => {
-              setForm(emptyForm(today(), data.defaultAccountId, startDay));
-              setDraftRestored(false);
-              void kvDelete(DRAFT_KEY);
-              amountRef.current?.focus();
-            }}
-          >
-            <T id="entry.draftDiscard" />
-          </button>
-        </p>
-      ) : null}
-
-      <Segmented<OperationKind>
-        name={`${formId}-kind`}
-        legend={t('entry.kind')}
-        options={kindOptions}
-        value={form.kind}
-        onChange={(kind) =>
-          update({ kind, categoryId: null, categoryTouched: false, refund: false })
-        }
-      />
-
-      <div className={styles.amountBlock}>
-        <Field
-          label={<T id="entry.amount" />}
-          hint={<T id="entry.amountHint" />}
-          error={amountErrorText}
-        >
-          <TextInput
-            ref={amountRef}
-            inputMode="decimal"
-            enterKeyHint="done"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder={t('entry.amountPlaceholder')}
-            className={styles.amountInput}
-            value={form.amountText}
-            onChange={(e) => update({ amountText: e.target.value })}
-          />
-        </Field>
-        <div className={styles.operators} role="group" aria-label={t('entry.operators')}>
-          {OPERATORS.map((o) => (
-            <button
-              key={o.insert}
-              type="button"
-              className={styles.operator}
-              onClick={() => insertOperator(o.insert)}
-              aria-label={t('entry.insertOperator', { op: o.label })}
-              tabIndex={-1}
-            >
-              {o.label}
-            </button>
+      <div className={styles.head}>
+        <fieldset className={styles.kinds}>
+          <legend className="visually-hidden">
+            <T id="entry.kind" />
+          </legend>
+          {kinds.map((kind) => (
+            <label key={kind}>
+              <input
+                type="radio"
+                name={`${formId}-kind`}
+                checked={form.kind === kind}
+                onChange={() =>
+                  update({ kind, categoryId: null, categoryTouched: false, refund: false })
+                }
+              />
+              <span>{t(`kind.${kind}`)}</span>
+            </label>
           ))}
-        </div>
-        {evaluated?.ok && evaluated.isExpression ? (
-          <p className={styles.preview} aria-live="polite">
-            <T
-              id="entry.result"
-              values={{ amount: fmt.money(Math.abs(evaluated.minor), { sign: 'never' }) }}
-            />
+        </fieldset>
+        <IconButton label={t('common.close')} icon={<X />} onClick={close} />
+      </div>
+
+      <div className={styles.scroll}>
+        {draftRestored ? (
+          <p className={styles.notice} role="status">
+            <T id="entry.draftRestored" />{' '}
+            <button
+              type="button"
+              className={styles.linkButton}
+              onClick={() => {
+                setForm(emptyForm(today(), data.defaultAccountId, startDay));
+                setDraftRestored(false);
+                void kvDelete(DRAFT_KEY);
+                amountRef.current?.focus();
+              }}
+            >
+              <T id="entry.draftDiscard" />
+            </button>
           </p>
         ) : null}
-      </div>
 
-      {form.kind !== 'transfer' ? (
-        <Field label={<T id="entry.label" />} optionalLabel={<T id="common.optional" />}>
-          <Combobox
-            value={form.label}
-            maxLength={120}
-            enterKeyHint="next"
-            listLabel={t('entry.suggestions')}
-            onValueChange={(label) => update({ label })}
-            onBlur={applyLabelRules}
-            options={listedSuggestions.map((s) => {
-              const cat = s.categoryId ? categoriesById.get(s.categoryId) : undefined;
-              return {
-                id: s.key.replace(/\s/g, '_'),
-                label: s.label,
-                render: (
-                  <>
-                    {cat ? <CategoryIcon icon={cat.icon} color={cat.color} size="sm" /> : null}
-                    <span className={styles.suggestionLabel}>{s.label}</span>
-                    {cat ? <span className={styles.suggestionMeta}>{cat.name}</span> : null}
-                  </>
-                ),
-              };
-            })}
-            onPick={(o) => {
-              const s = suggestions.find((x) => x.key.replace(/\s/g, '_') === o.id);
-              if (s) pickSuggestion(s);
-            }}
-          />
-        </Field>
-      ) : (
-        <Field label={<T id="entry.label" />} optionalLabel={<T id="common.optional" />}>
-          <TextInput
-            value={form.label}
-            maxLength={120}
-            onChange={(e) => update({ label: e.target.value })}
-          />
-        </Field>
-      )}
-
-      {form.kind !== 'transfer' ? (
-        <div id={`${formId}-category`} tabIndex={-1}>
-          <CategoryPicker
-            name={`${formId}-cat`}
-            legend={<T id="entry.category" />}
-            categories={kindCategories}
-            byId={categoriesById}
-            value={form.categoryId}
-            onChange={(categoryId) => update({ categoryId, categoryTouched: true })}
-            invalid={Boolean(errorOf('category'))}
-            describedBy={errorOf('category') ? `${formId}-category-error` : undefined}
-          />
-          {errorOf('category') ? (
-            <p id={`${formId}-category-error`} className={styles.error} role="alert">
-              <T id="entry.error.categoryRequired" />
-            </p>
-          ) : null}
-        </div>
-      ) : null}
-
-      <div className={styles.row}>
-        {!form.undated ? (
-          <Field
-            label={<T id="entry.date" />}
-            error={errorOf('date') ? <T id="entry.error.date" /> : undefined}
-            id={`${formId}-date`}
-          >
-            <TextInput
-              type="date"
-              value={form.date}
-              onChange={(e) => update({ date: e.target.value })}
-              required
+        <div className={styles.amount}>
+          <label className={styles.amountField}>
+            <span className="visually-hidden">
+              <T id="entry.amount" />
+            </span>
+            <input
+              ref={amountRef}
+              id={`${formId}-amount`}
+              // The keypad below replaces the device keyboard on touch screens.
+              inputMode={touch ? 'none' : 'decimal'}
+              enterKeyHint="done"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="0"
+              aria-invalid={amountError ? true : undefined}
+              aria-describedby={`${formId}-amount-info`}
+              data-length={amountLength > 11 ? 'long' : amountLength > 7 ? 'medium' : undefined}
+              value={form.amountText}
+              onChange={(e) => update({ amountText: e.target.value })}
             />
-          </Field>
-        ) : (
-          <Field
-            label={<T id="entry.period" />}
-            hint={<T id="entry.periodHint" />}
-            id={`${formId}-period`}
-          >
-            <Select value={form.period} onChange={(e) => update({ period: e.target.value })}>
-              {periodChoices(data.currentPeriod).map((p) => (
-                <option key={p} value={p}>
-                  {fmt.period(p)}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        )}
-        <div className={styles.dateChips}>
-          <Button
-            size="sm"
-            variant={!form.undated && form.date === todayDate ? 'primary' : 'secondary'}
-            onClick={() => update({ undated: false, date: todayDate })}
-          >
-            <T id="entry.today" />
-          </Button>
-          <Button
-            size="sm"
-            variant={
-              !form.undated && form.date === addDays(todayDate, -1) ? 'primary' : 'secondary'
-            }
-            onClick={() => update({ undated: false, date: addDays(todayDate, -1) })}
-          >
-            <T id="entry.yesterday" />
-          </Button>
-          <Button
-            size="sm"
-            variant={form.undated ? 'primary' : 'secondary'}
-            aria-pressed={form.undated}
-            onClick={() =>
-              update({ undated: !form.undated, date: form.undated ? todayDate : form.date })
-            }
-          >
-            <T id="entry.undated" />
-          </Button>
-        </div>
-      </div>
-
-      {accounts.length > 1 || form.kind === 'transfer' ? (
-        <div className={styles.row}>
-          <Field
-            label={
-              form.kind === 'transfer' ? <T id="entry.fromAccount" /> : <T id="entry.account" />
-            }
-          >
-            <Select value={form.accountId} onChange={(e) => update({ accountId: e.target.value })}>
-              {activeAccounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          {form.kind === 'transfer' ? (
-            <Field
-              label={<T id="entry.toAccount" />}
-              id={`${formId}-toAccount`}
-              error={
-                errorOf('toAccount') ? (
+            <span aria-hidden="true">{fmt.symbol}</span>
+          </label>
+          <p id={`${formId}-amount-info`} className={styles.amountInfo} aria-live="polite">
+            {amountErrorText ? (
+              <span className={styles.error}>{amountErrorText}</span>
+            ) : (
+              <>
+                {evaluated?.ok && evaluated.isExpression ? (
+                  <strong>
+                    <T
+                      id="entry.result"
+                      values={{ amount: fmt.round(Math.abs(evaluated.minor)) }}
+                    />{' '}
+                  </strong>
+                ) : null}
+                {left !== null ? (
                   <T
-                    id={
-                      errorOf('toAccount')?.code === 'same'
-                        ? 'entry.error.sameAccount'
-                        : 'entry.error.toAccount'
-                    }
+                    id={left >= 0 ? 'entry.leftAfter' : 'entry.overAfter'}
+                    values={{ amount: fmt.round(Math.abs(left)) }}
                   />
-                ) : undefined
+                ) : !touch && !form.amountText ? (
+                  <T id="entry.amountHint" />
+                ) : null}
+              </>
+            )}
+          </p>
+        </div>
+
+        {match ? (
+          <div className={styles.match}>
+            <Checkbox
+              label={
+                <T
+                  id="entry.settles"
+                  values={{
+                    name: match.operation.label,
+                    amount: fmt.round(Math.abs(match.operation.amountMinor)),
+                  }}
+                />
               }
-            >
+              checked={settling}
+              onChange={setSettle}
+            />
+          </div>
+        ) : null}
+
+        {form.kind !== 'transfer' ? (
+          <div id={`${formId}-category`} tabIndex={-1}>
+            <CategoryPicker
+              name={`${formId}-cat`}
+              legend={<T id="entry.category" />}
+              categories={kindCategories}
+              byId={categoriesById}
+              value={form.categoryId}
+              onChange={(categoryId) => update({ categoryId, categoryTouched: true })}
+              invalid={Boolean(errorOf('category'))}
+              describedBy={errorOf('category') ? `${formId}-category-error` : undefined}
+            />
+            {errorOf('category') ? (
+              <p id={`${formId}-category-error`} className={styles.error} role="alert">
+                <T id="entry.error.categoryRequired" />
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
+        <div className={styles.lines}>
+          <div className={styles.line}>
+            <label htmlFor={`${formId}-label`}>
+              <T id="entry.label" />
+            </label>
+            {form.kind !== 'transfer' ? (
+              <Combobox
+                id={`${formId}-label`}
+                value={form.label}
+                maxLength={120}
+                enterKeyHint="next"
+                placeholder={t('common.optional')}
+                listLabel={t('entry.suggestions')}
+                onValueChange={(label) => update({ label })}
+                onBlur={applyLabelRules}
+                options={listedSuggestions.map((s) => {
+                  const cat = s.categoryId ? categoriesById.get(s.categoryId) : undefined;
+                  return {
+                    id: s.key.replace(/\s/g, '_'),
+                    label: s.label,
+                    render: (
+                      <>
+                        {cat ? <ColorSwatch color={cat.color} /> : null}
+                        <span className={styles.suggestionLabel}>{s.label}</span>
+                        {cat ? <span className={styles.suggestionMeta}>{cat.name}</span> : null}
+                      </>
+                    ),
+                  };
+                })}
+                onPick={(o) => {
+                  const s = suggestions.find((x) => x.key.replace(/\s/g, '_') === o.id);
+                  if (s) pickSuggestion(s);
+                }}
+              />
+            ) : (
+              <TextInput
+                id={`${formId}-label`}
+                value={form.label}
+                maxLength={120}
+                placeholder={t('common.optional')}
+                onChange={(e) => update({ label: e.target.value })}
+              />
+            )}
+          </div>
+          {!form.undated ? (
+            <div className={styles.line}>
+              <label htmlFor={`${formId}-date`}>
+                <T id="entry.date" />
+              </label>
+              <span className={styles.dateField}>
+                <span aria-hidden="true">{dateText}</span>
+                <input
+                  id={`${formId}-date`}
+                  type="date"
+                  value={form.date}
+                  required
+                  aria-invalid={errorOf('date') ? true : undefined}
+                  onChange={(e) => update({ date: e.target.value })}
+                  onClick={(e) => {
+                    try {
+                      e.currentTarget.showPicker();
+                    } catch {
+                      // Older browsers open the picker by themselves.
+                    }
+                  }}
+                />
+              </span>
+            </div>
+          ) : (
+            <div className={styles.line}>
+              <label htmlFor={`${formId}-period`}>
+                <T id="entry.period" />
+              </label>
               <Select
+                id={`${formId}-period`}
+                value={form.period}
+                onChange={(e) => update({ period: e.target.value })}
+              >
+                {[...new Set([form.period, ...periodChoices(data.currentPeriod)])]
+                  .sort()
+                  .map((p) => (
+                    <option key={p} value={p}>
+                      {fmt.period(p)}
+                    </option>
+                  ))}
+              </Select>
+            </div>
+          )}
+          {accounts.length > 1 || form.kind === 'transfer' ? (
+            <div className={styles.line}>
+              <label htmlFor={`${formId}-account`}>
+                <T id={form.kind === 'transfer' ? 'entry.fromAccount' : 'entry.account'} />
+              </label>
+              <Select
+                id={`${formId}-account`}
+                value={form.accountId}
+                onChange={(e) => update({ accountId: e.target.value })}
+              >
+                {activeAccounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          ) : null}
+          {form.kind === 'transfer' ? (
+            <div className={styles.line}>
+              <label htmlFor={`${formId}-toAccount`}>
+                <T id="entry.toAccount" />
+              </label>
+              <Select
+                id={`${formId}-toAccount`}
                 value={form.toAccountId}
+                aria-invalid={errorOf('toAccount') ? true : undefined}
                 onChange={(e) => update({ toAccountId: e.target.value })}
               >
                 <option value="">{t('entry.chooseAccount')}</option>
@@ -695,106 +839,118 @@ function EntryFormView(): ReactNode {
                     </option>
                   ))}
               </Select>
-            </Field>
-          ) : null}
-        </div>
-      ) : null}
-
-      <details
-        className={styles.more}
-        open={moreOpen}
-        onToggle={(e) => setMoreOpen(e.currentTarget.open)}
-      >
-        <summary className={styles.summary}>
-          <T id="entry.moreOptions" />
-        </summary>
-        <div className={styles.moreBody}>
-          <Field label={<T id="entry.note" />} optionalLabel={<T id="common.optional" />}>
-            <TextArea
-              value={form.note}
-              maxLength={1000}
-              onChange={(e) => update({ note: e.target.value })}
-            />
-          </Field>
-          <fieldset className={styles.tags}>
-            <legend className={styles.tagsLegend}>
-              <T id="entry.tags" />
-            </legend>
-            <div className={styles.tagList}>
-              {data.tags.map((tag) => {
-                const on = form.tagIds.includes(tag.id);
-                return (
-                  <button
-                    key={tag.id}
-                    type="button"
-                    className={styles.tag}
-                    aria-pressed={on}
-                    onClick={() =>
-                      update({
-                        tagIds: on
-                          ? form.tagIds.filter((x) => x !== tag.id)
-                          : [...form.tagIds, tag.id],
-                      })
-                    }
-                  >
-                    {tag.name}
-                  </button>
-                );
-              })}
-              <span className={styles.newTag}>
-                <TextInput
-                  aria-label={t('entry.newTag')}
-                  placeholder={t('entry.newTag')}
-                  value={newTag}
-                  maxLength={40}
-                  onChange={(e) => setNewTag(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      const name = newTag.trim();
-                      if (!name) return;
-                      const existing = data.tags.find(
-                        (x) => x.name.toLocaleLowerCase() === name.toLocaleLowerCase(),
-                      );
-                      void (async () => {
-                        const tag = existing ?? (await createTag(name, '#2a78d6'));
-                        update({ tagIds: [...new Set([...form.tagIds, tag.id])] });
-                        setNewTag('');
-                      })();
-                    }
-                  }}
-                />
-              </span>
             </div>
-          </fieldset>
-          {form.kind !== 'transfer' ? (
-            <Checkbox
-              label={<T id={form.kind === 'expense' ? 'entry.refund' : 'entry.incomeCorrection'} />}
-              checked={form.refund}
-              onChange={(refund) => update({ refund })}
-            />
           ) : null}
-          <Checkbox
-            label={<T id="entry.planned" />}
-            checked={form.planned}
-            onChange={(planned) => update({ planned })}
-          />
         </div>
-      </details>
+        {errorOf('date') || errorOf('toAccount') ? (
+          <p className={styles.error} role="alert">
+            <T
+              id={
+                errorOf('date')
+                  ? 'entry.error.date'
+                  : errorOf('toAccount')?.code === 'same'
+                    ? 'entry.error.sameAccount'
+                    : 'entry.error.toAccount'
+              }
+            />
+          </p>
+        ) : null}
 
-      <div className={styles.actions}>
+        <details
+          className={styles.more}
+          open={moreOpen}
+          onToggle={(e) => setMoreOpen(e.currentTarget.open)}
+        >
+          <summary className={styles.summary}>
+            <T id="entry.moreOptions" />
+            <ChevronDown aria-hidden="true" />
+          </summary>
+          <div className={styles.moreBody}>
+            <Field label={<T id="entry.note" />} optionalLabel={<T id="common.optional" />}>
+              <TextArea
+                value={form.note}
+                maxLength={1000}
+                onChange={(e) => update({ note: e.target.value })}
+              />
+            </Field>
+            <fieldset className={styles.tags}>
+              <legend className={styles.tagsLegend}>
+                <T id="entry.tags" />
+              </legend>
+              <div className={styles.tagList}>
+                {data.tags.map((tag) => {
+                  const on = form.tagIds.includes(tag.id);
+                  return (
+                    <button
+                      key={tag.id}
+                      type="button"
+                      className={styles.tag}
+                      aria-pressed={on}
+                      onClick={() =>
+                        update({
+                          tagIds: on
+                            ? form.tagIds.filter((x) => x !== tag.id)
+                            : [...form.tagIds, tag.id],
+                        })
+                      }
+                    >
+                      {tag.name}
+                    </button>
+                  );
+                })}
+                <span className={styles.newTag}>
+                  <TextInput
+                    aria-label={t('entry.newTag')}
+                    placeholder={t('entry.newTag')}
+                    value={newTag}
+                    maxLength={40}
+                    onChange={(e) => setNewTag(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const name = newTag.trim();
+                        if (!name) return;
+                        const existing = data.tags.find(
+                          (x) => x.name.toLocaleLowerCase() === name.toLocaleLowerCase(),
+                        );
+                        void (async () => {
+                          const tag = existing ?? (await createTag(name, '#2a78d6'));
+                          update({ tagIds: [...new Set([...form.tagIds, tag.id])] });
+                          setNewTag('');
+                        })();
+                      }
+                    }}
+                  />
+                </span>
+              </div>
+            </fieldset>
+            {form.kind !== 'transfer' ? (
+              <Checkbox
+                label={
+                  <T id={form.kind === 'expense' ? 'entry.refund' : 'entry.incomeCorrection'} />
+                }
+                checked={form.refund}
+                onChange={(refund) => update({ refund })}
+              />
+            ) : null}
+            <Checkbox
+              label={<T id="entry.undated" />}
+              description={<T id="entry.undatedHint" />}
+              checked={form.undated}
+              onChange={(undated) =>
+                update({ undated, date: undated ? form.date : form.date || todayDate })
+              }
+            />
+            <Checkbox
+              label={<T id="entry.planned" />}
+              checked={form.planned}
+              onChange={(planned) => update({ planned })}
+            />
+          </div>
+        </details>
+
         {editing ? (
-          <>
-            <Button
-              variant="ghost"
-              icon={<Trash2 />}
-              onClick={() => {
-                close();
-                void deleteWithUndo([editing.op.id], t);
-              }}
-            >
-              <T id="common.delete" />
-            </Button>
+          <div className={styles.secondary}>
             <Button
               variant="ghost"
               icon={<Copy />}
@@ -805,27 +961,63 @@ function EntryFormView(): ReactNode {
             >
               <T id="common.duplicate" />
             </Button>
-            <span className={styles.spacer} />
-            <Button variant="primary" type="submit" loading={saving}>
-              <T id="common.save" />
-            </Button>
-          </>
-        ) : (
-          <>
             <Button
-              variant="secondary"
+              variant="ghost"
+              icon={<Trash2 />}
+              onClick={() => {
+                close();
+                void deleteWithUndo([editing.op.id], t);
+              }}
+            >
+              <T id="common.delete" />
+            </Button>
+          </div>
+        ) : null}
+      </div>
+
+      <div className={styles.foot}>
+        {touch && !typing ? (
+          <div className={styles.keypad} role="group" aria-label={t('entry.keypad')}>
+            {KEYS.map((key) => (
+              <button
+                key={key}
+                type="button"
+                data-operator={/^[+\-x/]$|back/.test(key) || undefined}
+                aria-label={KEY_LABELS[key] ? t(KEY_LABELS[key]) : undefined}
+                // The amount keeps the focus, so the caret stays where it is.
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => pressKey(key)}
+              >
+                {key === 'back' ? (
+                  <Delete aria-hidden="true" />
+                ) : (
+                  (KEY_TEXT[key] ?? (key === ',' ? fmt.decimal : key))
+                )}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <div className={styles.actions}>
+          {!editing ? (
+            <Button
               onClick={() => void submit('new')}
               disabled={saving}
+              aria-label={t('entry.saveAndNew')}
               aria-keyshortcuts="Control+Enter"
             >
-              <T id="entry.saveAndNew" />
+              <T id="entry.another" />
             </Button>
-            <Button variant="primary" type="submit" loading={saving}>
-              <T id="common.save" />
-            </Button>
-          </>
-        )}
+          ) : null}
+          <Button variant="primary" type="submit" loading={saving} className={styles.save}>
+            <T id="common.save" />
+          </Button>
+        </div>
       </div>
     </form>
   );
+}
+
+function isTextField(target: EventTarget): boolean {
+  if (target instanceof HTMLTextAreaElement) return true;
+  return target instanceof HTMLInputElement && !['radio', 'checkbox', 'date'].includes(target.type);
 }

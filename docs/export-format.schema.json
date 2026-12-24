@@ -1,6 +1,6 @@
 {
-  "$id": "https://finances.local/schemas/export-v1.json",
-  "title": "Finances – format d'export JSON v1",
+  "$id": "https://finances.local/schemas/export-v2.json",
+  "title": "Finances – format d'export JSON v2",
   "description": "Enveloppe de sauvegarde complète (.json). Montants en centimes entiers signés, dates civiles AAAA-MM-JJ, périodes AAAA-MM, identifiants UUID v7, horodatages ISO 8601 UTC. La somme de contrôle est le SHA-256 du JSON canonique (clés triées) de `data`.",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
@@ -519,6 +519,20 @@
               "undated": {
                 "type": "boolean"
               },
+              "variableAmount": {
+                "type": "boolean"
+              },
+              "skippedPeriods": {
+                "maxItems": 600,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+                }
+              },
+              "settleAtPeriodEnd": {
+                "type": "boolean"
+              },
               "nextDate": {
                 "anyOf": [
                   {
@@ -554,6 +568,9 @@
               "rule",
               "dtstart",
               "undated",
+              "variableAmount",
+              "skippedPeriods",
+              "settleAtPeriodEnd",
               "nextDate",
               "autoConfirm",
               "active",
@@ -904,6 +921,12 @@
             "budgetAutoRenew": {
               "type": "boolean"
             },
+            "showCaps": {
+              "type": "boolean"
+            },
+            "carryOver": {
+              "type": "boolean"
+            },
             "backupReminderDays": {
               "type": "integer",
               "minimum": 0,
@@ -946,6 +969,8 @@
             "theme",
             "budgetMonthStartDay",
             "budgetAutoRenew",
+            "showCaps",
+            "carryOver",
             "backupReminderDays",
             "lastBackupAt",
             "defaultAccountId",

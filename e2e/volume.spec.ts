@@ -31,7 +31,9 @@ test.describe('50 000 opérations', () => {
 
     const started = Date.now();
     await page.goto('#/');
-    await expect(page.getByText('Dépenses par catégorie')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: 'Dépenses par catégorie' })).toBeVisible({
+      timeout: 30_000,
+    });
     const dashboardLoad = Date.now() - started;
     const derive = await longest(page, 'finances:derive');
     const dashboard = await longest(page, 'finances:dashboard');
@@ -43,6 +45,7 @@ test.describe('50 000 opérations', () => {
     const rows = Number((await count.innerText()).replace(/\D/g, ''));
     expect(rows).toBeGreaterThan(49_000);
     await page.evaluate(() => performance.clearMeasures('finances:filter'));
+    await page.getByRole('button', { name: 'Rechercher' }).click();
     await page.getByRole('searchbox').fill('cafe');
     await expect
       .poll(async () => Number((await count.innerText()).replace(/\D/g, '')))
@@ -52,6 +55,9 @@ test.describe('50 000 opérations', () => {
     await page.mouse.wheel(0, -10_000);
 
     await page.goto('#/settings/data');
+    // Time the export alone, not the end of the navigation.
+    await expect(page.getByRole('heading', { level: 1 }).last()).toBeVisible();
+    await page.evaluate(() => new Promise((r) => requestIdleCallback(r, { timeout: 3000 })));
     const download = page.waitForEvent('download');
     const exportStart = Date.now();
     await page.getByRole('button', { name: 'Exporter la sauvegarde (JSON)' }).click();

@@ -15,16 +15,19 @@ import { darkVariant } from '@/domain/model';
 import { minorToNumber } from '@/domain/money/money';
 import { T, useT } from '@/i18n';
 import { useFormat } from '@/i18n/format';
-import { EmptyState, MonthSwitcher, Section, Select, Tabs } from '@/ui';
+import { EmptyState, Section, Select } from '@/ui';
 import { PageHeader } from '@/app/Layout';
 import { useAppData } from '../shared/app-data';
+import { MonthHeader } from '../shared/MonthHeader';
 import styles from './AnalyticsPage.module.css';
 import { Chart, cssVar, isDarkTheme, type ChartTable } from './Chart';
 
 export const ANALYTICS_TABS = ['evolution', 'compare', 'flows', 'year', 'labels', 'tags'] as const;
 export type AnalyticsTab = (typeof ANALYTICS_TABS)[number];
 
-const OTHER_COLOR = '#898781';
+const OTHER_COLOR = '#7c86a6';
+/** Categories drawn separately; the smaller ones are added up so the legend stays whole. */
+const MAX_SERIES = 6;
 
 export function AnalyticsPage(): ReactNode {
   const t = useT();
@@ -74,30 +77,31 @@ export function AnalyticsPage(): ReactNode {
 
   return (
     <>
-      <PageHeader title={<T id="analytics.title" />}>
-        {tab !== 'year' ? (
-          <MonthSwitcher
-            label={t('analytics.until', { month: fmt.period(end) })}
-            previousLabel={t('common.previousMonth')}
-            nextLabel={t('common.nextMonth')}
-            onPrevious={() => setSearch({ m: addPeriods(end, -1) })}
-            onNext={() => setSearch({ m: addPeriods(end, 1) })}
-          />
-        ) : null}
-      </PageHeader>
-      <Tabs
-        idPrefix="analytics"
-        label={t('analytics.title')}
-        items={ANALYTICS_TABS.map((value) => ({ value, label: t(`analytics.tab.${value}`) }))}
+      {tab === 'year' ? (
+        <PageHeader title={<T id="analytics.title" />} />
+      ) : (
+        <MonthHeader
+          page="nav.analytics"
+          period={end}
+          onChange={(p) => setSearch({ m: p === data.currentPeriod ? undefined : p })}
+        />
+      )}
+      <Select
+        aria-label={t('analytics.view')}
+        className={styles.view}
         value={tab}
-        onChange={(value) => setSearch({ tab: value })}
-      />
-      <div
-        id="analytics-panel"
-        role="tabpanel"
-        aria-labelledby={`analytics-tab-${tab}`}
-        className={styles.panel}
+        onChange={(e) => {
+          const value = e.target.value as AnalyticsTab;
+          setSearch({ tab: value === 'evolution' ? undefined : value });
+        }}
       >
+        {ANALYTICS_TABS.map((value) => (
+          <option key={value} value={value}>
+            {t(`analytics.tab.${value}`)}
+          </option>
+        ))}
+      </Select>
+      <div className={styles.panel}>
         {tab === 'evolution' ? renderEvolution() : null}
         {tab === 'compare' ? renderCompare() : null}
         {tab === 'flows' ? renderFlows() : null}
@@ -111,19 +115,38 @@ export function AnalyticsPage(): ReactNode {
   function renderEvolution(): ReactNode {
     const periods = lastPeriods(end, 12);
     const matrix = expenseMatrix(data.totals, data.categories, periods);
+    const ranked = [...matrix.series].sort((a, b) => b.total - a.total);
+    const main = new Set(
+      ranked.slice(0, ranked.length > MAX_SERIES + 1 ? MAX_SERIES : ranked.length),
+    );
+    const rest = ranked.filter((x) => !main.has(x));
+    const drawn = [
+      ...matrix.series
+        .filter((x) => main.has(x))
+        .map((x) => ({ ...x, name: nameOf(x.categoryId), color: colorOf(x.categoryId) })),
+      ...(rest.length > 0
+        ? [
+            {
+              name: t('analytics.others', { count: rest.length }),
+              color: OTHER_COLOR,
+              values: periods.map((_, i) => rest.reduce((sum, x) => sum + (x.values[i] ?? 0), 0)),
+              total: rest.reduce((sum, x) => sum + x.total, 0),
+            },
+          ]
+        : []),
+    ];
     const option: EChartsCoreOption = {
-      grid: { left: 8, right: 8, top: 40, bottom: 8, containLabel: true },
-      legend: { top: 0, type: 'scroll', textStyle: { color: cssVar('--color-ink-secondary') } },
+      grid: { left: 0, right: 0, top: 12, bottom: 0, containLabel: true },
       tooltip: { renderMode: 'richText', trigger: 'axis', valueFormatter: tooltipValue },
       xAxis: { type: 'category', data: periods.map((p) => fmt.period(p, 'short')), ...axis },
       yAxis: moneyAxis,
-      series: matrix.series.map((s) => ({
-        name: nameOf(s.categoryId),
+      series: drawn.map((s) => ({
+        name: s.name,
         type: 'bar',
         stack: 'total',
         barMaxWidth: 24,
         itemStyle: {
-          color: colorOf(s.categoryId),
+          color: s.color,
           borderColor: cssVar('--color-surface'),
           borderWidth: 1,
         },
@@ -157,7 +180,10 @@ export function AnalyticsPage(): ReactNode {
         option={option}
         table={table}
         fileName={`depenses-par-categorie_${end}`}
-        height={360}
+        height={320}
+        legend={[...drawn]
+          .sort((a, b) => b.total - a.total)
+          .map((x) => ({ name: x.name, color: x.color, value: fmt.round(x.total) }))}
       />
     );
   }
@@ -177,7 +203,14 @@ export function AnalyticsPage(): ReactNode {
     const all = compareExpenses(data.totals, end, null);
     const option: EChartsCoreOption = {
       grid: { left: 8, right: 8, top: 40, bottom: 8, containLabel: true },
-      legend: { top: 0, textStyle: { color: cssVar('--color-ink-secondary') } },
+      legend: {
+        top: 0,
+        left: 0,
+        icon: 'roundRect',
+        itemWidth: 12,
+        itemHeight: 12,
+        textStyle: { color: cssVar('--color-ink-secondary'), fontSize: 14 },
+      },
       tooltip: { renderMode: 'richText', trigger: 'axis', valueFormatter: tooltipValue },
       xAxis: { type: 'category', data: rows.map((r) => r.category.name), ...axis },
       yAxis: moneyAxis,
@@ -186,21 +219,21 @@ export function AnalyticsPage(): ReactNode {
           name: fmt.period(end),
           type: 'bar',
           barMaxWidth: 20,
-          itemStyle: { color: dark ? '#3987e5' : '#2a78d6' },
+          itemStyle: { color: cssVar('--color-accent') },
           data: rows.map((r) => num(r.cmp.currentMinor)),
         },
         {
           name: fmt.period(addPeriods(end, -1)),
           type: 'bar',
           barMaxWidth: 20,
-          itemStyle: { color: dark ? '#d95926' : '#eb6834' },
+          itemStyle: { color: cssVar('--chart-second') },
           data: rows.map((r) => num(r.cmp.previousMinor)),
         },
         {
           name: t('analytics.average3'),
           type: 'bar',
           barMaxWidth: 20,
-          itemStyle: { color: dark ? '#199e70' : '#1baf7a' },
+          itemStyle: { color: cssVar('--chart-third') },
           data: rows.map((r) => num(r.cmp.average3Minor)),
         },
       ],
@@ -262,7 +295,14 @@ export function AnalyticsPage(): ReactNode {
     const labels = periods.map((p) => fmt.period(p, 'short'));
     const flows: EChartsCoreOption = {
       grid: { left: 8, right: 8, top: 40, bottom: 8, containLabel: true },
-      legend: { top: 0, textStyle: { color: cssVar('--color-ink-secondary') } },
+      legend: {
+        top: 0,
+        left: 0,
+        icon: 'roundRect',
+        itemWidth: 12,
+        itemHeight: 12,
+        textStyle: { color: cssVar('--color-ink-secondary'), fontSize: 14 },
+      },
       tooltip: { renderMode: 'richText', trigger: 'axis', valueFormatter: tooltipValue },
       xAxis: { type: 'category', data: labels, ...axis },
       yAxis: moneyAxis,
@@ -271,14 +311,14 @@ export function AnalyticsPage(): ReactNode {
           name: t('dashboard.income'),
           type: 'bar',
           barMaxWidth: 20,
-          itemStyle: { color: dark ? '#3987e5' : '#2a78d6' },
+          itemStyle: { color: cssVar('--color-accent') },
           data: points.map((p) => num(p.incomeMinor)),
         },
         {
           name: t('dashboard.expenses'),
           type: 'bar',
           barMaxWidth: 20,
-          itemStyle: { color: dark ? '#d95926' : '#eb6834' },
+          itemStyle: { color: cssVar('--chart-second') },
           data: points.map((p) => num(p.expenseMinor)),
         },
       ],
@@ -307,7 +347,7 @@ export function AnalyticsPage(): ReactNode {
           connectNulls: false,
           symbolSize: 8,
           lineStyle: { width: 2 },
-          itemStyle: { color: dark ? '#9085e9' : '#6250d6' },
+          itemStyle: { color: cssVar('--color-accent') },
           data: points.map((p) =>
             p.savingsRate === null ? null : Number(p.savingsRate.toFixed(4)),
           ),
@@ -499,7 +539,7 @@ export function AnalyticsPage(): ReactNode {
           name: t('dashboard.expenses'),
           type: 'bar',
           barMaxWidth: 20,
-          itemStyle: { color: dark ? '#3987e5' : '#2a78d6', borderRadius: [0, 4, 4, 0] },
+          itemStyle: { color: cssVar('--color-accent'), borderRadius: [0, 4, 4, 0] },
           data: top.map((l) => num(-l.totalMinor)),
         },
       ],

@@ -16,6 +16,8 @@ export interface DialogProps {
   readonly dismissible?: boolean;
   readonly role?: 'dialog' | 'alertdialog';
   readonly className?: string;
+  /** The content draws its own header (close button included); the title stays for screen readers. */
+  readonly bare?: boolean;
 }
 
 let openCount = 0;
@@ -36,6 +38,7 @@ export function Dialog({
   dismissible = true,
   role = 'dialog',
   className,
+  bare = false,
 }: DialogProps): ReactNode {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -101,7 +104,15 @@ export function Dialog({
         if (dismissible && e.target === ref.current) ref.current.close();
       }}
     >
-      {open ? (
+      {open && bare ? (
+        <>
+          <h2 id={titleId} className="visually-hidden">
+            {title}
+          </h2>
+          {children}
+        </>
+      ) : null}
+      {open && !bare ? (
         <>
           <div className={styles.header}>
             <div>

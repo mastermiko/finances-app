@@ -71,9 +71,8 @@ interface DefaultCategorySpec {
 }
 
 /**
- * Default categories: those of the spreadsheet (Logement, Transport, Alimentation,
- * Loisirs, Revenu) plus Abonnements, Santé and Épargne. `key` is an i18n key; the
- * name is resolved in the user's language at creation time.
+ * Default categories. `key` is resolved to a name in the user's language at creation
+ * time; the names can then be changed freely.
  */
 export const DEFAULT_CATEGORIES: readonly DefaultCategorySpec[] = [
   { key: 'housing', kind: 'expense', icon: 'home', slot: 0 },
@@ -152,6 +151,8 @@ export function createDefaultSettings(
     theme: 'system',
     budgetMonthStartDay: 1,
     budgetAutoRenew: true,
+    showCaps: false,
+    carryOver: false,
     backupReminderDays: 30,
     lastBackupAt: null,
     defaultAccountId: null,

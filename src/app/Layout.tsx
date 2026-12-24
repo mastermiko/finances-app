@@ -1,17 +1,16 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, Outlet, useRouterState } from '@tanstack/react-router';
 import {
-  ChartColumnBig,
-  LayoutDashboard,
+  CalendarCheck2,
+  ChartNoAxesColumn,
+  House,
   List,
-  NotebookPen,
   Plus,
-  Settings,
-  Wallet,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { preloadSchemas } from '@/data';
 import { T, useT } from '@/i18n';
-import { Button, Toaster } from '@/ui';
+import { Toaster } from '@/ui';
 import { useUi } from '@/features/shared/ui-store';
 import styles from './Layout.module.css';
 import { UpdateBanner } from './UpdateBanner';
@@ -23,12 +22,13 @@ const EntrySheet = lazy(() => loadEntrySheet().then((m) => ({ default: m.EntrySh
 /** Keyboard shortcut opening the entry sheet (a key name, not translatable text). */
 const NEW_ENTRY_KEY = 'N';
 
+/** On phones: two screens, the add button, two screens. Settings open from the home page. */
 const NAV = [
-  { to: '/', label: 'nav.dashboard', icon: LayoutDashboard },
+  { to: '/', label: 'nav.dashboard', icon: House },
   { to: '/operations', label: 'nav.operations', icon: List },
-  { to: '/budget', label: 'nav.budget', icon: Wallet },
-  { to: '/analytics', label: 'nav.analytics', icon: ChartColumnBig },
-  { to: '/settings', label: 'nav.settings', icon: Settings },
+  { to: '/charges', label: 'nav.charges', icon: CalendarCheck2 },
+  { to: '/analytics', label: 'nav.analytics', icon: ChartNoAxesColumn },
+  { to: '/settings', label: 'nav.settings', icon: SlidersHorizontal },
 ] as const;
 
 function isTyping(target: EventTarget | null): boolean {
@@ -40,8 +40,14 @@ export function Layout(): ReactNode {
   const t = useT();
   const openEntry = useUi((s) => s.openEntry);
   const entryOpen = useUi((s) => s.entry !== null);
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const showFab = !entryOpen && !pathname.startsWith('/import');
+  /** Month being looked at: a new operation is entered there. */
+  const month = useRouterState({
+    select: (s) => (s.location.search as { m?: string; from?: string }).m,
+  });
+  const addHere = useCallback(
+    () => openEntry(month ? { period: month } : undefined),
+    [openEntry, month],
+  );
   // Mounted on first use, then kept (dialog state and closing animation).
   const [entryMounted, setEntryMounted] = useState(false);
   if (entryOpen && !entryMounted) setEntryMounted(true);
@@ -68,11 +74,11 @@ export function Layout(): ReactNode {
         return;
       if (document.querySelector('dialog[open]')) return;
       e.preventDefault();
-      openEntry();
+      addHere();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [openEntry]);
+  }, [addHere]);
 
   return (
     <>
@@ -88,27 +94,12 @@ export function Layout(): ReactNode {
       </a>
       <div className={styles.shell}>
         <nav className={styles.nav} aria-label={t('nav.label')}>
-          <div className={styles.brand}>
-            <NotebookPen aria-hidden="true" />
-            <span>
-              <T id="app.name" />
-            </span>
-          </div>
-          <Button
-            variant="primary"
-            block
-            className={styles.sideAdd}
-            icon={<Plus />}
-            onClick={() => openEntry()}
-          >
-            <T id="entry.new" />
-            <kbd className={styles.kbd} aria-hidden="true">
-              {NEW_ENTRY_KEY}
-            </kbd>
-          </Button>
+          <p className={styles.brand}>
+            <T id="app.name" />
+          </p>
           <ul className={styles.navList}>
             {NAV.map(({ to, label, icon: Icon }) => (
-              <li key={to}>
+              <li key={to} className={to === '/settings' ? styles.wideOnly : undefined}>
                 <Link
                   to={to}
                   className={styles.navLink}
@@ -122,22 +113,23 @@ export function Layout(): ReactNode {
               </li>
             ))}
           </ul>
+          <button
+            type="button"
+            className={styles.add}
+            onClick={addHere}
+            aria-keyshortcuts={NEW_ENTRY_KEY}
+            aria-label={t('entry.new')}
+          >
+            <Plus aria-hidden="true" />
+            <span className={styles.addText} data-key={NEW_ENTRY_KEY}>
+              <T id="entry.add" />
+            </span>
+          </button>
         </nav>
         <main id="main" className={styles.main} tabIndex={-1}>
           <Outlet />
         </main>
       </div>
-      {showFab ? (
-        <button
-          type="button"
-          className={styles.fab}
-          onClick={() => openEntry()}
-          aria-keyshortcuts="N"
-        >
-          <Plus aria-hidden="true" />
-          <T id="entry.add" />
-        </button>
-      ) : null}
       {entryMounted ? (
         <Suspense fallback={null}>
           <EntrySheet />

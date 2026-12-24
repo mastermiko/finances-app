@@ -3,7 +3,7 @@
 - Statut : accepté
 - Date : 2026-10-23
 
-1. **Période explicite.** `Operation.period` est stockée. Elle est dérivée de la date et de `budgetMonthStartDay` à la saisie, mais l’import du classeur conserve la période de l’onglet : le classeur range des revenus datés du 26–30 dans le mois suivant, et le contrôle F2 exige de respecter ce rattachement.
+1. **Période explicite.** `Operation.period` est stockée. Elle est dérivée de la date et de `budgetMonthStartDay` à la saisie, mais l’utilisateur peut la changer : un salaire reçu le 28 peut compter pour le mois suivant.
 2. **Remboursements.** `kind` suit la catégorie (dépense / revenu) et le signe suit le flux. Une dépense positive est un remboursement : elle réduit les dépenses de sa catégorie au lieu d’être refusée.
 3. **Champs ajoutés.** `Operation.recurrenceKey` (clé d’échéance, rend la génération des récurrences idempotente), `Recurrence.name/dtstart/undated/active`, `ImportBatch.mode/createdCategoryIds/backupId/undoneAt` (annulation d’import), `Settings.budgetAutoRenew/backupReminderDays/dateFormat/defaultAccountId`, `Goal.archived`. L’enveloppe d’export ajoute `goals` et `importBatches` (sinon `importBatchId` pointerait dans le vide).
 4. **Budgets reconduits.** Un mois sans enveloppe reprend la dernière définie (réglable). Le report est calculé en remontant la chaîne des mois `rollover`.

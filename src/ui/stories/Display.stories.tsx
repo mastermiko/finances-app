@@ -8,10 +8,8 @@ import {
   EmptyState,
   Gauge,
   InfoTip,
-  MonthSwitcher,
-  Section,
+  MonthTitle,
   Skeleton,
-  Tabs,
 } from '../components/Display';
 
 const meta = {
@@ -26,10 +24,10 @@ type Story = StoryObj<typeof meta>;
 export const Montants: Story = {
   render: () => (
     <div style={{ display: 'grid', gap: 12, fontSize: 18 }}>
-      <Amount minor={-4210} formatted="−42,10 €" kind="expense" />
+      <Amount minor={-4210} formatted="42,10 €" kind="expense" />
       <Amount minor={115000} formatted="+1 150,00 €" kind="income" />
       <Amount minor={-30000} formatted="−300,00 €" kind="transfer" />
-      <Amount minor={-1399} formatted="−13,99 €" kind="expense" planned />
+      <Amount minor={-1399} formatted="13,99 €" kind="expense" planned />
     </div>
   ),
 };
@@ -86,7 +84,7 @@ export const EtatVide: Story = {
       title="Aucune opération ce mois-ci"
       actions={<Button variant="primary">Ajouter une opération</Button>}
     >
-      Saisissez une dépense ou importez votre classeur Finances.
+      Saisissez une dépense ou importez le relevé de votre banque.
     </EmptyState>
   ),
 };
@@ -111,44 +109,32 @@ export const AideContextuelle: Story = {
   ),
 };
 
-export const SectionEtOnglets: Story = {
+export const TitreDeMois: Story = {
   render: function Render() {
-    const [tab, setTab] = useState<'evolution' | 'compare'>('evolution');
+    const [period, setPeriod] = useState('2026-10');
     return (
-      <Section title="Analyses" panel>
-        <Tabs
-          idPrefix="story"
-          label="Vues"
-          value={tab}
-          onChange={setTab}
-          items={[
-            { value: 'evolution', label: 'Évolution' },
-            { value: 'compare', label: 'Comparaison' },
-          ]}
-        />
-        <div
-          id="story-panel"
-          role="tabpanel"
-          aria-labelledby={`story-tab-${tab}`}
-          style={{ paddingTop: 16 }}
-        >
-          {tab === 'evolution'
-            ? 'Dépenses mois par mois'
-            : 'Ce mois-ci par rapport au mois précédent'}
-        </div>
-      </Section>
+      <MonthTitle
+        period={period}
+        current="2026-10"
+        onChange={setPeriod}
+        format={(p) =>
+          new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' }).format(
+            new Date(`${p}-15T12:00:00`),
+          )
+        }
+        monthName={(m) =>
+          new Intl.DateTimeFormat('fr-FR', { month: 'short' }).format(new Date(2026, m - 1, 15))
+        }
+        labels={{
+          choose: 'Choisir un mois',
+          previous: 'Mois précédent',
+          next: 'Mois suivant',
+          previousYear: 'Année précédente',
+          nextYear: 'Année suivante',
+          today: 'Revenir au mois en cours',
+          close: 'Fermer',
+        }}
+      />
     );
   },
-};
-
-export const SelecteurDeMois: Story = {
-  render: () => (
-    <MonthSwitcher
-      label="Octobre 2026"
-      previousLabel="Mois précédent"
-      nextLabel="Mois suivant"
-      onPrevious={() => undefined}
-      onNext={() => undefined}
-    />
-  ),
 };

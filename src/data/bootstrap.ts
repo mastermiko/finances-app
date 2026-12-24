@@ -16,7 +16,7 @@ import { loadSchemas } from './schemas-loader';
 import { getDb } from './db';
 import { nowIso } from './clock';
 import { purgeTrash } from './repositories/operations';
-import { runRecurrences } from './repositories/entities';
+import { runRecurrences } from './repositories/charges';
 import { readSnapshot } from './repositories/snapshot';
 import { reloadOlderTabs, withMigrationLock } from './tabs';
 
@@ -134,6 +134,9 @@ async function migrateIfNeeded(
     }
     try {
       return await db.transaction('rw', [...db.dataTables, db.meta], async () => {
+        // Browsers without Web Locks: another tab may have finished in the meantime.
+        const latest = await db.meta.get('meta');
+        if (!latest || latest.schemaVersion >= SCHEMA_VERSION) return null;
         const snapshot = await readSnapshot();
         const plan = planMigration(snapshot, from);
         let skipped = 0;

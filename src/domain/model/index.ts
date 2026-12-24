@@ -8,3 +8,4 @@ export * from './constants';
 export type * from './types';
 export * from './defaults';
 export * from './migrations';
+export * from './currencies';

@@ -5,6 +5,7 @@
  * automatically: the user decides).
  */
 import { findCategoryByName } from '@/domain/categories/categories';
+import { matchCharge } from '@/domain/charges/charges';
 import { periodOfDate } from '@/domain/common/civil-date';
 import { labelKey } from '@/domain/common/text';
 import { uuidv7 } from '@/domain/common/uuid';
@@ -15,6 +16,7 @@ import {
   type Account,
   type Category,
   type Operation,
+  type Recurrence,
   type Rule,
   type Settings,
   type Tag,
@@ -27,6 +29,7 @@ export interface ResolveContext {
   readonly tags: readonly Tag[];
   readonly rules: readonly Rule[];
   readonly existing: readonly Operation[];
+  readonly recurrences: readonly Recurrence[];
   readonly settings: Settings;
   readonly targetAccountId: string;
   readonly mode: 'merge' | 'replace';
@@ -38,6 +41,15 @@ export interface ResolveContext {
 export interface DuplicateInfo {
   readonly index: number;
   readonly existing: readonly Operation[];
+  /** The line is the bank's version of a charge already ticked by hand. */
+  readonly paidCharge: boolean;
+}
+
+/** An imported line that pays a fixed charge still to pay. */
+export interface SettleInfo {
+  readonly index: number;
+  readonly occurrence: Operation;
+  readonly strength: 'label' | 'amount';
 }
 
 export interface ResolvedImport {
@@ -46,6 +58,7 @@ export interface ResolvedImport {
   readonly newAccounts: readonly Account[];
   readonly newTags: readonly Tag[];
   readonly duplicates: readonly DuplicateInfo[];
+  readonly settles: readonly SettleInfo[];
   readonly categoryCounts: readonly {
     readonly categoryId: string;
     readonly name: string;
@@ -113,7 +126,7 @@ export function resolveImport(parsed: ParsedImport, ctx: ResolveContext): Resolv
     );
     const found = findCategoryByName(candidates, name);
     if (found) return found;
-    // "Revenu" from the workbook: any income category with that name, else the first income category.
+    // A plain "Revenu": any income category with that name, else the first income category.
     if (
       kind === 'income' &&
       !parentName &&
@@ -248,13 +261,45 @@ export function resolveImport(parsed: ParsedImport, ctx: ResolveContext): Resolv
     );
   });
 
-  const duplicates =
+  const duplicates: DuplicateInfo[] =
     ctx.mode === 'merge'
       ? findDuplicates(operations, ctx.existing).map((d) => ({
           index: d.incomingIndex,
           existing: ctx.existing.filter((o) => d.existingIds.includes(o.id)),
+          paidCharge: false,
         }))
       : [];
+  const settles: SettleInfo[] = [];
+  if (ctx.mode === 'merge') {
+    const known = new Set(duplicates.map((d) => d.index));
+    const recurrences = new Map(ctx.recurrences.map((r) => [r.id, r]));
+    // Transfers and charges that came from another import are left to the usual comparison.
+    const free = new Set(
+      ctx.existing.filter(
+        (o) => o.recurrenceId !== null && o.kind !== 'transfer' && o.importBatchId === null,
+      ),
+    );
+    operations.forEach((op, index) => {
+      if (known.has(index)) return;
+      const due = matchCharge(
+        op,
+        [...free].filter((o) => o.status === 'planned'),
+        recurrences,
+      );
+      const paid = matchCharge(
+        op,
+        [...free].filter((o) => o.status === 'cleared'),
+        recurrences,
+      );
+      if (paid?.strength === 'label' && due?.strength !== 'label') {
+        free.delete(paid.operation);
+        duplicates.push({ index, existing: [paid.operation], paidCharge: true });
+      } else if (due) {
+        free.delete(due.operation);
+        settles.push({ index, occurrence: due.operation, strength: due.strength });
+      }
+    });
+  }
 
   const counts = new Map<string, number>();
   let income = 0;
@@ -275,6 +320,7 @@ export function resolveImport(parsed: ParsedImport, ctx: ResolveContext): Resolv
     newAccounts,
     newTags,
     duplicates,
+    settles,
     categoryCounts: [...counts.entries()]
       .map(([categoryId, count]) => ({
         categoryId,
@@ -287,5 +333,25 @@ export function resolveImport(parsed: ParsedImport, ctx: ResolveContext): Resolv
     periodTo: periods[periods.length - 1] ?? null,
     incomeMinor: income,
     expenseMinor: expense,
+  };
+}
+
+/**
+ * The imported line becomes the occurrence of the charge: same month, name and
+ * category, with the date and amount of the bank. The bank's wording is kept as a note.
+ */
+export function asOccurrence(op: Operation, occurrence: Operation): Operation {
+  return {
+    ...op,
+    period: occurrence.period,
+    label: occurrence.label,
+    categoryId: occurrence.categoryId,
+    tagIds: [...new Set([...occurrence.tagIds, ...op.tagIds])],
+    note: [occurrence.note, op.note, op.label === occurrence.label ? '' : op.label]
+      .filter((x) => x !== '')
+      .join('\n'),
+    recurrenceId: occurrence.recurrenceId,
+    recurrenceKey: occurrence.recurrenceKey,
+    status: 'cleared',
   };
 }

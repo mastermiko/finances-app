@@ -1,42 +1,48 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { importWorkbook, openApp } from './helpers';
+import { openApp, restoreDemo } from './helpers';
 
-test.describe('IO-01 import du classeur', () => {
-  test('importe les opérations sans aucun écart de solde et produit un rapport', async ({
-    page,
-  }) => {
+const STATEMENT = [
+  'Date;Libellé;Débit;Crédit',
+  '03/10/2026;CB COURSES;42,10;',
+  '05/10/2026;PRLV INTERNET;29,99;',
+  '01/10/2026;VIR SALAIRE;;1 850,00',
+  '10/10/2026;CB COURSES;;',
+].join('\r\n');
+
+test.describe('IO-01 import d’un relevé bancaire CSV', () => {
+  test('reconnaît les colonnes, importe, puis annule en un clic', async ({ page }) => {
     await openApp(page);
-    const started = Date.now();
     await page.goto('#/import');
-    await page.setInputFiles('input[type=file]', 'src/test/fixtures/finances-fictif.xlsx');
-    await expect(page.getByText('Aucun écart')).toBeVisible();
-    await expect(page.getByText('Avril2026, ligne 43 — Ligne sans montant')).toBeVisible();
-    await expect(
-      page.getByText(
-        /Mois absents du classeur : Mai 2026, Juin 2026, Juillet 2026, Août 2026, Septembre 2026/,
-      ),
-    ).toBeVisible();
-    await expect(page.getByText(/Octobre2026 : report G2 saisi à la main/)).toBeVisible();
-    await page.getByRole('button', { name: 'Importer 364 opérations' }).click();
-    await expect(page.getByText('364 opérations importées.')).toBeVisible();
-    expect(Date.now() - started).toBeLessThan(3000 + 2000); // < 3 s for the import itself, plus navigation
+    await page.setInputFiles('input[type=file]', {
+      name: 'releve.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(STATEMENT, 'utf8'),
+    });
+    // Columns recognised from their names: nothing to choose.
+    await page.getByRole('button', { name: 'Continuer' }).click();
+    await page.getByRole('button', { name: /^Importer 3 opérations$/ }).click();
+    await expect(page.getByText('3 opérations importées.')).toBeVisible();
     const download = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Télécharger le rapport d’import' }).click();
-    const report = readFileSync(await (await download).path(), 'utf8');
-    expect(report).toContain('| Octobre2026 | 45 |');
-    expect(report).toContain('Opérations importées : 364');
-    await page.goto('#/?m=2026-10');
-    await expect(page.getByText(/^\+2\s051,32\s€$/).first()).toBeVisible();
-  });
-
-  test('l’import est annulable en un clic', async ({ page }) => {
-    await openApp(page);
-    await importWorkbook(page);
+    expect(readFileSync(await (await download).path(), 'utf8')).toContain(
+      'Opérations importées : 3',
+    );
     await page.getByRole('button', { name: 'Annuler cet import' }).click();
     await expect(page.getByRole('status').getByText('Import annulé.')).toBeVisible();
     await page.goto('#/operations?preset=all');
     await expect(page.getByText('Aucune opération pour l’instant')).toBeVisible();
+  });
+
+  test('un classeur Excel est refusé avec la marche à suivre', async ({ page }) => {
+    await openApp(page);
+    await page.goto('#/import');
+    await page.setInputFiles('input[type=file]', {
+      name: 'budget.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: Buffer.from('PK'),
+    });
+    await expect(page.getByRole('alert').getByText(/Un tableur s’importe en CSV/)).toBeVisible();
   });
 });
 
@@ -47,7 +53,7 @@ test.describe('IO-02 export et réimport', () => {
     const first = await browser.newContext({ locale: 'fr-FR' });
     const page = await first.newPage();
     await openApp(page);
-    await importWorkbook(page);
+    await restoreDemo(page);
     await page.goto('#/settings/data');
     const download = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Exporter la sauvegarde (JSON)' }).click();

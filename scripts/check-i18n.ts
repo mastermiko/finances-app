@@ -16,8 +16,9 @@ const DYNAMIC_PREFIXES = [
   'status.',
   'accounts.type.',
   'backups.reason.',
-  'recurrence.every.',
-  'recurrences.unit.',
+  'charges.schedule.',
+  'example.',
+  'welcome.',
   'rules.match.',
   'rules.error.regex.',
   'security.strength.',
@@ -68,6 +69,20 @@ const unused = frKeys.filter(
     !DYNAMIC_PREFIXES.some((p) => key.startsWith(p)),
 );
 for (const key of unused) fail(`unused key: ${key}`);
+
+// Words of version 1 that nobody should read any more (spreadsheet of origin, envelopes).
+const RETIRED = {
+  fr: /classeur|enveloppe|récurren|xlsm|\bofx\b|\bqif\b/i,
+  en: /workbook|envelope|recurr|xlsm|\bofx\b|\bqif\b/i,
+};
+for (const [lang, catalog] of [
+  ['fr', fr],
+  ['en', en],
+] as const) {
+  for (const [key, text] of Object.entries(catalog)) {
+    if (RETIRED[lang].test(text)) fail(`${lang} ${key}: retired word in “${text}”`);
+  }
+}
 
 if (errors > 0) {
   console.error(`${errors} i18n problem(s)`);

@@ -18,6 +18,7 @@ import {
   createDefaultSettings,
   type ExportData,
   type Operation,
+  type Recurrence,
 } from '../src/domain/model';
 import { serializeExport } from '../src/io/json/export-json';
 
@@ -60,6 +61,40 @@ export function generate(months: number, perMonth: number, endPeriod = '2026-10'
   ];
   const operations: Operation[] = [];
   const start = addPeriods(endPeriod, -(months - 1));
+  // Name, category, amount in cents, variable.
+  const fixed: [string, string, number, boolean][] = [
+    ['Salaire', 'Revenu', 132000, false],
+    ['Loyer', 'Logement', -42000, false],
+    ['Électricité', 'Logement', -5200, true],
+    ['Abonnement musique', 'Abonnements', -1399, false],
+    ['Téléphone', 'Abonnements', -1299, false],
+  ];
+  const recurrences: Recurrence[] = fixed.map(([name, category, amountMinor, variableAmount]) => ({
+    id: id(),
+    name,
+    template: {
+      accountId: account.id,
+      toAccountId: null,
+      amountMinor,
+      currency: 'EUR',
+      kind: amountMinor > 0 ? 'income' : 'expense',
+      categoryId: cat(category),
+      label: name,
+      note: '',
+      tagIds: [],
+    },
+    rule: 'FREQ=MONTHLY;INTERVAL=1',
+    dtstart: `${start}-01`,
+    undated: true,
+    variableAmount,
+    skippedPeriods: [],
+    settleAtPeriodEnd: !variableAmount,
+    nextDate: `${addPeriods(endPeriod, 1)}-01`,
+    autoConfirm: false,
+    active: true,
+    createdAt: NOW,
+    updatedAt: NOW,
+  }));
   for (let m = 0; m < months; m += 1) {
     const period = addPeriods(start, m);
     const { y, m: month } = parsePeriod(period);
@@ -86,27 +121,21 @@ export function generate(months: number, perMonth: number, endPeriod = '2026-10'
         ...o,
       });
     };
-    push({ amountMinor: -42000, categoryId: cat('Logement'), kind: 'expense', label: 'Loyer' });
-    push({
-      amountMinor: -1399,
-      categoryId: cat('Abonnements'),
-      kind: 'expense',
-      label: 'Abonnement musique',
-    });
-    push({
-      amountMinor: 115000,
-      categoryId: cat('Revenu'),
-      kind: 'income',
-      label: 'Salaire',
-      date: formatYmd({ y, m: month, d: 1 }),
-    });
-    push({
-      amountMinor: 18000,
-      categoryId: cat('Revenu'),
-      kind: 'income',
-      label: 'Aide au logement',
-      date: formatYmd({ y, m: month, d: 5 }),
-    });
+    for (const rec of recurrences) {
+      const t = rec.template;
+      push({
+        amountMinor: rec.variableAmount
+          ? Math.round(t.amountMinor * (0.8 + random() * 0.4))
+          : t.amountMinor,
+        categoryId: t.categoryId,
+        kind: t.kind,
+        label: t.label,
+        // This month's bill is still to come.
+        status: rec.variableAmount && period === endPeriod ? 'planned' : 'cleared',
+        recurrenceId: rec.id,
+        recurrenceKey: period,
+      });
+    }
     for (let i = 0; i < perMonth; i += 1) {
       const [category, label, min, max] = pick(variable);
       const day = 1 + Math.floor(random() * daysInMonth(y, month));
@@ -126,7 +155,7 @@ export function generate(months: number, perMonth: number, endPeriod = '2026-10'
     categories,
     operations,
     budgets: [],
-    recurrences: [],
+    recurrences,
     rules: [],
     tags: [],
     goals: [],
@@ -135,13 +164,13 @@ export function generate(months: number, perMonth: number, endPeriod = '2026-10'
   };
 }
 
-const demo = await serializeExport(generate(18, 45), '1.0.0', NOW);
+const demo = await serializeExport(generate(18, 30), '2.0.0', NOW);
 mkdirSync('docs/demo', { recursive: true });
 writeFileSync('docs/demo/finances-demo.json', demo.text);
 console.log(`docs/demo/finances-demo.json: ${demo.envelope.data.operations.length} operations`);
 
 if (process.argv.includes('--perf')) {
-  const perf = await serializeExport(generate(600, 80), '1.0.0', NOW);
+  const perf = await serializeExport(generate(600, 80), '2.0.0', NOW);
   mkdirSync('e2e/.data', { recursive: true });
   writeFileSync('e2e/.data/perf-50000.json', perf.text);
   console.log(

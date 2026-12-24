@@ -1,5 +1,5 @@
 /**
- * Export use cases: complete JSON backup, encrypted backup, CSV / XLSX of a
+ * Export use cases: complete JSON backup, encrypted backup, CSV of a
  * selection. Serialisation runs in the I/O worker.
  */
 import type { Operation } from '@/domain/model';
@@ -45,16 +45,7 @@ export async function exportEncrypted(password: string, t: Translate): Promise<b
   }
 }
 
-function currencySymbol(locale: string, currency: string): string {
-  return (
-    new Intl.NumberFormat(locale, { style: 'currency', currency })
-      .formatToParts(0)
-      .find((p) => p.type === 'currency')?.value ?? currency
-  );
-}
-
 export async function exportOperations(
-  format: 'csv' | 'xlsx',
   ops: readonly Operation[],
   data: AppData,
   t: Translate,
@@ -74,21 +65,8 @@ export async function exportOperations(
     const sorted = [...ops].sort((a, b) =>
       a.period + (a.date ?? '') < b.period + (b.date ?? '') ? -1 : 1,
     );
-    if (format === 'csv') {
-      const csv = await io.buildCsv(sorted, ctx);
-      downloadBlob(csv, exportFileName(now(), 'csv'), 'text/csv;charset=utf-8');
-    } else {
-      const bytes = await io.buildXlsx(
-        sorted,
-        ctx,
-        currencySymbol(data.settings.locale, data.settings.currency),
-      );
-      downloadBlob(
-        bytes as Uint8Array<ArrayBuffer>,
-        exportFileName(now(), 'xlsx'),
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      );
-    }
+    const csv = await io.buildCsv(sorted, ctx);
+    downloadBlob(csv, exportFileName(now(), 'csv'), 'text/csv;charset=utf-8');
     toast(t('export.tableDone', { count: ops.length }), { tone: 'success' });
   } catch (error) {
     reportError(error, t);

@@ -1,19 +1,23 @@
 import { expect, test } from '@playwright/test';
-import { addExpense, importWorkbook, openApp, trackPageErrors } from './helpers';
+import { addExpense, openApp, restoreDemo, trackPageErrors } from './helpers';
 
-test('BUD-01 enveloppe par catégorie, jauge et alerte à 80 %', async ({ page }) => {
+test('plafond par catégorie, jauge et alerte à 80 %', async ({ page }) => {
   await openApp(page);
-  await page.goto('#/budget');
+  await page.goto('#/settings/caps');
+  const show = page.getByRole('switch', { name: /Afficher les plafonds/ });
+  await show.click();
+  await expect(show).toBeChecked();
+  await page.goto('#/caps');
   const food = page.getByRole('textbox', { name: 'Alimentation' });
   await food.fill('100');
   await food.press('Enter');
-  await expect(page.getByRole('meter', { name: 'Budget Alimentation' })).toBeVisible();
+  await expect(page.getByRole('meter', { name: 'Plafond : Alimentation' })).toBeVisible();
   await addExpense(page, '85', 'Courses', 'Alimentation');
   await expect(
-    page.getByRole('status').getByText('Alimentation : 80 % du budget atteint.'),
+    page.getByRole('status').getByText('Alimentation : 80 % du plafond est atteint'),
   ).toBeVisible();
   await page.goto('#/');
-  await expect(page.getByText(/Alimentation : 85\s*%\s*du budget consommé/)).toBeVisible();
+  await expect(page.getByText(/reste 15\s€ sur 100\s€/i)).toBeVisible();
 });
 
 for (const width of [320, 768, 1024, 1920]) {
@@ -21,11 +25,12 @@ for (const width of [320, 768, 1024, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     const errors = trackPageErrors(page);
     await openApp(page);
-    await importWorkbook(page);
+    await restoreDemo(page);
     for (const route of [
       '#/',
       '#/operations',
-      '#/budget',
+      '#/charges',
+      '#/caps',
       '#/analytics',
       '#/settings',
       '#/settings/rules',

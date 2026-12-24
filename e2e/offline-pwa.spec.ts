@@ -22,7 +22,7 @@ test.describe('PWA hors ligne', () => {
     await addExpense(page, '3,20', 'Boulangerie', 'Alimentation');
     for (const route of [
       '#/operations',
-      '#/budget',
+      '#/charges',
       '#/analytics',
       '#/settings/data',
       '#/import',

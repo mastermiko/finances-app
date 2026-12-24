@@ -4,7 +4,6 @@ import {
   addDays,
   addMonthsClamped,
   addPeriods,
-  civilDateFromExcelSerial,
   civilDateFromLocal,
   civilFromDays,
   clampStartDay,
@@ -91,17 +90,6 @@ describe('civil dates', () => {
         },
       ),
     );
-  });
-
-  it('converts Excel serial dates', () => {
-    expect(civilDateFromExcelSerial(1)).toBe('1900-01-01');
-    expect(civilDateFromExcelSerial(59)).toBe('1900-02-28');
-    expect(civilDateFromExcelSerial(61)).toBe('1900-03-01');
-    expect(civilDateFromExcelSerial(25569)).toBe('1970-01-01');
-    expect(civilDateFromExcelSerial(45960)).toBe('2025-10-30');
-    expect(civilDateFromExcelSerial(0, true)).toBe('1904-01-01');
-    expect(civilDateFromExcelSerial(0)).toBeNull();
-    expect(civilDateFromExcelSerial(Number.NaN)).toBeNull();
   });
 });
 

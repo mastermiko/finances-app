@@ -1,17 +1,7 @@
 /* Amounts */
 .amount {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25em;
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   font-weight: var(--weight-semibold);
-}
-
-.amount svg {
-  width: 0.95em;
-  height: 0.95em;
-  flex: none;
 }
 
 .income {
@@ -27,8 +17,7 @@
 }
 
 .planned {
-  opacity: 0.75;
-  font-style: italic;
+  color: var(--color-ink-muted);
 }
 
 /* Gauge (role=meter) */
@@ -71,40 +60,6 @@
   .gauge {
     border: 1px solid CanvasText;
   }
-}
-
-/* Category dot */
-.catIcon {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  color: #fff;
-}
-
-.catIcon svg {
-  width: 18px;
-  height: 18px;
-}
-
-.catIconSm {
-  width: 28px;
-  height: 28px;
-}
-
-.catIconSm svg {
-  width: 15px;
-  height: 15px;
-}
-
-.swatch {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-  flex: none;
 }
 
 /* Badges */
@@ -264,68 +219,90 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  min-height: var(--target-min);
+  min-height: 32px;
 }
 
 .sectionTitle {
   font-size: var(--font-size-lg);
+  font-weight: var(--weight-bold);
 }
 
+/* A group of settings: no box, a line above is enough */
 .panel {
-  background: var(--color-surface);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-lg);
-  padding: var(--space-4);
+  padding-top: var(--space-1);
 }
 
-/* Tabs */
-.tabs {
-  display: flex;
-  gap: var(--space-1);
-  overflow-x: auto;
-  border-bottom: 1px solid var(--color-line);
-  scrollbar-width: none;
-}
-
-.tab {
-  flex: none;
-  min-height: var(--target-min);
-  padding: 0 var(--space-3);
-  border: 0;
-  border-bottom: 3px solid transparent;
-  background: none;
-  color: var(--color-ink-secondary);
-  font-weight: var(--weight-semibold);
-}
-
-.tab[aria-selected='true'] {
-  color: var(--color-ink);
-  border-bottom-color: var(--color-accent);
-}
-
-/* Month switcher */
+/* Month title and picker */
 .month {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-2);
+  min-width: 0;
 }
 
-.monthLabel {
-  min-width: 9.5em;
-  text-align: center;
+.monthHeading {
+  font-size: min(var(--font-size-2xl), 6.4vw);
+  min-width: 0;
+}
+
+.monthButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--target-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-display);
+  font-weight: var(--weight-bold);
+  line-height: 1.1;
+  text-align: left;
+}
+
+.monthButton svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--color-ink-muted);
+}
+
+.monthArrows {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .monthArrows {
+    display: inline-flex;
+  }
+}
+
+.monthYear {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   font-size: var(--font-size-lg);
+}
+
+.monthGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: var(--space-3) 0 var(--space-4);
+}
+
+.monthCell {
+  min-height: 48px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
   font-weight: var(--weight-semibold);
 }
 
-.monthLabelButton {
-  composes: monthLabel;
-  min-height: var(--target-min);
-  border: 0;
-  border-radius: var(--radius-md);
-  background: none;
-  padding: 0 var(--space-2);
+.monthCell[aria-current] {
+  box-shadow: inset 0 0 0 2px var(--color-accent);
 }
 
-.monthLabelButton:hover {
-  background: var(--color-surface-sunken);
+.monthCell[aria-pressed='true'] {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
 }

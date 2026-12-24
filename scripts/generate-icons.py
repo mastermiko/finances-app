@@ -1,7 +1,7 @@
 """Renders the PWA icons (PNG) from the same geometry as public/favicon.svg."""
 from PIL import Image, ImageDraw
 
-BLUE = (29, 79, 143, 255)
+BLUE = (49, 68, 196, 255)
 YELLOW = (237, 161, 0, 255)
 
 

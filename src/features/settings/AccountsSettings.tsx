@@ -113,7 +113,6 @@ export default function AccountsSettings(): ReactNode {
               <Amount
                 minor={balances.get(a.id) ?? 0}
                 formatted={fmt.money(balances.get(a.id) ?? 0)}
-                showIcon={false}
               />
               <span className={styles.actions}>
                 {a.id !== data.defaultAccountId ? (

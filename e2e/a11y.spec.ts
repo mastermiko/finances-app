@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { importWorkbook, openApp } from './helpers';
+import { restoreDemo, openApp } from './helpers';
 
 /** axe measures contrast as painted: wait until opening animations (opacity) are over. */
 async function animationsDone(page: Page): Promise<void> {
@@ -18,11 +18,14 @@ async function animationsDone(page: Page): Promise<void> {
 const SCREENS = [
   '#/',
   '#/operations',
-  '#/budget',
+  '#/charges',
+  '#/caps',
   '#/analytics',
+  '#/settings',
   '#/settings/general',
   '#/settings/categories',
   '#/settings/data',
+  '#/settings/help',
   '#/import',
 ];
 
@@ -30,10 +33,7 @@ for (const scheme of ['light', 'dark'] as const) {
   test(`aucune violation serious ou critical, thème ${scheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await openApp(page);
-    await importWorkbook(page);
-    for (const route of SCREENS) {
-      await page.goto(route);
-      await expect(page.locator('#main')).toBeVisible();
+    const check = async (route: string): Promise<void> => {
       await page.waitForTimeout(400);
       await animationsDone(page);
       const results = await new AxeBuilder({ page })
@@ -54,6 +54,17 @@ for (const scheme of ['light', 'dark'] as const) {
               .join(' | ')}`,
         ),
       ).toEqual([]);
+    };
+    await check('premier lancement');
+    await restoreDemo(page);
+    await page.goto('#/settings/caps');
+    const caps = page.getByRole('switch', { name: /Afficher les plafonds/ });
+    await caps.click();
+    await expect(caps).toBeChecked();
+    for (const route of SCREENS) {
+      await page.goto(route);
+      await expect(page.locator('#main')).toBeVisible();
+      await check(route);
     }
     await page.keyboard.press('n');
     await expect(page.getByRole('dialog')).toBeVisible();

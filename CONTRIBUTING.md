@@ -37,15 +37,17 @@ La CI rejoue ces étapes, plus Lighthouse, l’audit des dépendances (osv-scann
 
 1. Modifier le schéma dans `src/domain/model/schemas.ts`.
 2. Incrémenter `SCHEMA_VERSION` (`src/domain/model/constants.ts`).
-3. Ajouter la migration `{ from, to, migrate }` dans `src/domain/model/migrations.ts` (fonction pure, idempotente).
+3. Ajouter la migration `{ from, to, migrate }` dans `src/domain/model/migrations.ts` (fonction pure). Une migration ne fait qu’ajouter des champs : elle ne retire, ne renomme et ne crée aucun enregistrement (`planMigration` le refuse).
 4. Geler un jeu de données de l’ancienne version sous `src/test/fixtures/migrations/` et tester la migration.
 5. `pnpm schema` pour régénérer `docs/export-format.schema.json`.
 
-Au démarrage, la base locale est sauvegardée puis migrée dans une transaction ; un export ancien est migré à l’import.
+6. Ajouter le jeu gelé à `src/data/upgrade.test.ts` et `e2e/upgrade.spec.ts` : personne ne doit perdre de données, même sans avoir jamais exporté.
+
+Au démarrage, la base locale est sauvegardée puis migrée dans une seule transaction, avec son numéro de version ; un export ancien est migré à l’import.
 
 ## Données personnelles
 
-Ne jamais versionner de données réelles (`*.finances.json`, `*.finances.enc`, `private-fixtures/` sont ignorés). Pour un nouveau cas d’import, l’ajouter au générateur `scripts/generate-workbook-fixture.py` (données inventées), lancer `pnpm fixture:workbook` et mettre à jour les attentes des tests.
+Ne jamais versionner de données réelles (`*.finances.json`, `*.finances.enc`, `private-fixtures/` sont ignorés). Les cas d’import s’écrivent en texte dans les tests, avec des données inventées ; `pnpm fixture:demo` produit le jeu de démonstration.
 
 ## Publier une version
 

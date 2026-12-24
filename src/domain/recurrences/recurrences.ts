@@ -1,8 +1,8 @@
 /**
  * Recurring operations. Rules use a subset of RFC 5545 RRULE:
  *   FREQ=DAILY|WEEKLY|MONTHLY|YEARLY ; INTERVAL=n ; BYMONTHDAY=d|-1 ; UNTIL=YYYYMMDD ; COUNT=n
- * Occurrences are generated as "planned" operations, confirmed in one click
- * (or automatically when autoConfirm is set and the date is reached).
+ * Occurrences are generated as "planned" operations: charges to pay, ticked in one
+ * click, or paid by themselves on their date when autoConfirm is set.
  */
 import {
   addDays,
@@ -163,8 +163,8 @@ export interface GenerationResult {
 
 /**
  * Generates the operations of a recurrence from its `nextDate` up to `horizon`.
- * Undated recurrences produce one charge per budget period ("Aucune" charges),
- * keyed by period so they are never generated twice.
+ * Undated recurrences produce one charge per budget period, keyed by period so they
+ * are never generated twice. Skipped months produce nothing.
  */
 export function generateOccurrences(
   recurrence: Recurrence,
@@ -186,7 +186,7 @@ export function generateOccurrences(
     guard += 1;
     const period = periodOfDate(next, startDay);
     const occurrenceKey = recurrence.undated ? period : next;
-    if (!existingKeys.has(occurrenceKey)) {
+    if (!existingKeys.has(occurrenceKey) && !recurrence.skippedPeriods.includes(period)) {
       const status = recurrence.autoConfirm && next <= today ? 'cleared' : 'planned';
       const t = recurrence.template;
       const date = recurrence.undated ? null : next;

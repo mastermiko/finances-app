@@ -33,27 +33,24 @@ describe('settings', () => {
     );
   });
 
-  it('general: language, theme, start day, auto-renew and reminder', async () => {
+  it('general: language, theme, start day, carry-over and reminder', async () => {
     (window as unknown as { __wide?: boolean }).__wide = true;
     const user = userEvent.setup();
     await renderApp('/settings');
     const theme = await screen.findByRole('combobox', { name: 'Thème' });
     await user.selectOptions(theme, 'dark');
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe('dark'));
-    await user.selectOptions(
-      screen.getByRole('combobox', { name: /Premier jour du mois budgétaire/ }),
-      '26',
-    );
+    await user.selectOptions(screen.getByRole('combobox', { name: /Premier jour du mois/ }), '26');
     await user.selectOptions(
       screen.getByRole('combobox', { name: 'Format de date' }),
       'yyyy-MM-dd',
     );
-    await user.click(screen.getByRole('switch', { name: /Reconduire les enveloppes/ }));
+    await user.click(screen.getByRole('switch', { name: /Ajouter le reste du mois précédent/ }));
     const reminder = screen.getByRole('spinbutton', { name: /Rappel de sauvegarde/ });
     await user.clear(reminder);
     await user.type(reminder, '7');
     await user.tab();
-    await user.click(screen.getByRole('button', { name: 'Aide sur le mois budgétaire' }));
+    await user.click(screen.getByRole('button', { name: 'Aide sur le premier jour du mois' }));
     expect(screen.getByText(/Si votre salaire arrive le 26/)).toBeInTheDocument();
     await user.selectOptions(screen.getByRole('combobox', { name: 'Langue' }), 'en-GB');
     expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
@@ -61,7 +58,7 @@ describe('settings', () => {
       expect(await requireSettings()).toMatchObject({
         theme: 'dark',
         budgetMonthStartDay: 26,
-        budgetAutoRenew: false,
+        carryOver: true,
         backupReminderDays: 7,
         dateFormat: 'yyyy-MM-dd',
         locale: 'en-GB',
@@ -225,44 +222,18 @@ describe('settings', () => {
     expect(await screen.findByText('Aucun libellé à regrouper.')).toBeInTheDocument();
   });
 
-  it('recurrences: create an undated monthly charge and generate occurrences', async () => {
+  it('caps are optional', async () => {
     const user = userEvent.setup();
-    await renderApp('/settings/recurrences');
-    await user.click(await screen.findByRole('button', { name: 'Nouvelle récurrence' }));
-    const dialog = await screen.findByRole('dialog');
-    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-    expect(within(dialog).getAllByText('Saisissez un nom.').length).toBeGreaterThan(0);
-    await user.type(within(dialog).getByRole('textbox', { name: 'Nom' }), 'Netflix');
-    await user.type(within(dialog).getByRole('textbox', { name: 'Montant' }), '13,49');
-    await user.selectOptions(
-      within(dialog).getByRole('combobox', { name: 'Catégorie' }),
-      within(dialog).getByRole('option', { name: 'Abonnements' }),
-    );
-    await user.click(within(dialog).getByRole('switch', { name: /Charge sans date/ }));
-    await user.click(within(dialog).getByRole('switch', { name: /Valider automatiquement/ }));
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Fin' }), 'count');
-    await user.type(within(dialog).getByRole('spinbutton', { name: 'Nombre d’échéances' }), '12');
-    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-    expect(await screen.findByText('Netflix')).toBeInTheDocument();
+    await renderApp('/settings/caps');
+    await user.click(await screen.findByRole('switch', { name: /Afficher les plafonds/ }));
+    await user.click(await screen.findByRole('switch', { name: /Reprendre les plafonds/ }));
     await waitFor(async () =>
-      expect((await allLiveOperations()).filter((o) => o.label === 'Netflix')).toHaveLength(2),
+      expect(await requireSettings()).toMatchObject({ showCaps: true, budgetAutoRenew: false }),
     );
-    await user.click(screen.getByRole('button', { name: 'Générer les échéances' }));
-    expect(await screen.findByText('Aucune nouvelle échéance.')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Mettre « Netflix » en pause' }));
-    expect(await screen.findByText('En pause')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Modifier « Netflix »' }));
-    await user.click(
-      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Annuler' }),
-    );
-    await user.click(screen.getByRole('button', { name: 'Supprimer « Netflix »' }));
-    await user.click(
-      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Supprimer' }),
-    );
-    await waitFor(async () => expect(await getDb().recurrences.count()).toBe(0));
+    expect(screen.getByRole('link', { name: 'Modifier les plafonds' })).toBeInTheDocument();
   });
 
-  it('data: JSON, encrypted and spreadsheet exports, import history', async () => {
+  it('data: JSON, encrypted and CSV exports, import history', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/data');
     await user.click(await screen.findByRole('button', { name: 'Exporter la sauvegarde (JSON)' }));
@@ -274,10 +245,9 @@ describe('settings', () => {
     await user.type(screen.getByLabelText('Confirmer le mot de passe'), 'autre');
     await user.click(screen.getByRole('button', { name: 'Exporter la sauvegarde chiffrée' }));
     expect(await screen.findByText('Les deux mots de passe sont différents.')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Exporter en Excel' }));
-    expect(await screen.findByText(/opérations exportées/)).toBeInTheDocument();
     await user.selectOptions(screen.getByRole('combobox', { name: 'Du mois' }), '2026-10');
     await user.click(screen.getByRole('button', { name: 'Exporter en CSV' }));
+    expect(await screen.findByText(/opérations exportées/)).toBeInTheDocument();
     expect(screen.getByText('Aucun import.')).toBeInTheDocument();
   });
 
@@ -307,6 +277,12 @@ describe('settings', () => {
       within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Restaurer' }),
     );
     expect(await screen.findByText('Sauvegarde restaurée.')).toBeInTheDocument();
+    const count = (await listBackups()).length;
+    await user.click(screen.getAllByRole('button', { name: 'Supprimer' })[0]!);
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Supprimer' }),
+    );
+    await waitFor(async () => expect(await listBackups()).toHaveLength(count - 1));
 
     await navigate(router, '/settings/storage');
     expect(await screen.findByText('Stockage persistant')).toBeInTheDocument();
@@ -325,8 +301,8 @@ describe('settings', () => {
     await user.click(within(confirm).getByRole('button', { name: 'Annuler' }));
 
     await navigate(router, '/settings/help');
-    await user.click(await screen.findByRole('tab', { name: 'Raccourcis' }));
-    expect(screen.getByText('Nouvelle opération', { selector: 'dd' })).toBeInTheDocument();
+    expect(await screen.findByText('Raccourcis')).toBeInTheDocument();
+    expect(screen.getByText('Nouvelle opération', { selector: 'dd *, dd' })).toBeInTheDocument();
     await navigate(router, '/settings/about');
     expect(await screen.findByText('1 erreur enregistrée.', { exact: false })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Exporter le journal' }));

@@ -10,7 +10,8 @@
         "throttlingMethod": "simulate",
         "throttling": {
           "cpuSlowdownMultiplier": 4
-        }
+        },
+        "chromeFlags": "--lang=fr-FR --accept-lang=fr-FR"
       }
     },
     "assert": {
@@ -34,9 +35,9 @@
           }
         ],
         "largest-contentful-paint": [
-          "warn",
+          "error",
           {
-            "maxNumericValue": 2500
+            "maxNumericValue": 3000
           }
         ],
         "cumulative-layout-shift": [

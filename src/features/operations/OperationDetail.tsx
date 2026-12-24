@@ -22,14 +22,28 @@ export function OperationDetail({
 }): ReactNode {
   const t = useT();
   const fmt = useFormat();
-  const { categoriesById, accountsById, tagsById, importBatches } = useAppData();
+  const { categoriesById, accountsById, tagsById, importBatches, operations } = useAppData();
+  const other =
+    op.transferGroupId === null
+      ? undefined
+      : operations.find((o) => o.transferGroupId === op.transferGroupId && o.id !== op.id);
+  const [from, to] = other && op.amountMinor > 0 ? [other, op] : [op, other];
+  const accountName = (id: string): string => accountsById.get(id)?.name ?? '';
   const category = op.categoryId ? categoriesById.get(op.categoryId) : undefined;
   const batch = op.importBatchId ? importBatches.find((b) => b.id === op.importBatchId) : undefined;
   const rows: [ReactNode, ReactNode][] = [
     [<T key="k" id="detail.date" />, op.date ? fmt.dateLong(op.date) : t('operation.undated')],
     [<T key="k" id="detail.period" />, fmt.period(op.period)],
     [<T key="k" id="detail.kind" />, t(`kind.${op.kind}`)],
-    [<T key="k" id="detail.account" />, accountsById.get(op.accountId)?.name ?? ''],
+    [
+      <T key="k" id="detail.account" />,
+      to
+        ? t('operation.fromTo', {
+            from: accountName(from.accountId),
+            to: accountName(to.accountId),
+          })
+        : accountName(from.accountId),
+    ],
     [<T key="k" id="detail.status" />, t(`status.${op.status}`)],
   ];
   if (op.amountExpression)
@@ -56,7 +70,7 @@ export function OperationDetail({
       <p className={styles.amount}>
         <Amount
           minor={op.amountMinor}
-          formatted={fmt.money(op.amountMinor)}
+          formatted={fmt.amount(op.amountMinor, op.kind)}
           kind={op.kind}
           planned={op.status === 'planned'}
         />

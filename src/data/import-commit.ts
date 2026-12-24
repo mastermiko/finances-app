@@ -10,7 +10,6 @@ import {
   type ImportBatch,
   type ImportSource,
   type Operation,
-  type Rule,
   type Tag,
 } from '@/domain/model';
 import { uuidv7 } from '@/domain/common/uuid';
@@ -18,6 +17,7 @@ import { loadSchemas } from './schemas-loader';
 import { backupText, createBackup } from './backups';
 import { getDb } from './db';
 import { nowIso } from './clock';
+import { restorePeriod } from './repositories/charges';
 import { replaceWithSnapshot } from './repositories/snapshot';
 
 export interface ImportCommit {
@@ -28,9 +28,9 @@ export interface ImportCommit {
   readonly categories: readonly Category[];
   readonly accounts: readonly Account[];
   readonly tags: readonly Tag[];
-  readonly rules: readonly Rule[];
   readonly operations: readonly Operation[];
-  readonly openingBalance?: { readonly accountId: string; readonly amountMinor: number } | null;
+  /** Charges to pay replaced by an imported line (which carries their recurrence). */
+  readonly settledIds?: readonly string[];
 }
 
 export interface ImportOutcome {
@@ -42,14 +42,8 @@ export async function commitImport(
   commit: ImportCommit,
   appVersion: string,
 ): Promise<ImportOutcome> {
-  const {
-    accountSchema,
-    categorySchema,
-    importBatchSchema,
-    operationSchema,
-    ruleSchema,
-    tagSchema,
-  } = await loadSchemas();
+  const { accountSchema, categorySchema, importBatchSchema, operationSchema, tagSchema } =
+    await loadSchemas();
   const backup = await createBackup('import', appVersion);
   const db = getDb();
   const stamp = nowIso();
@@ -76,20 +70,8 @@ export async function commitImport(
     await db.categories.bulkAdd(commit.categories.map((c) => categorySchema.parse(c)));
     await db.accounts.bulkAdd(commit.accounts.map((a) => accountSchema.parse(a)));
     await db.tags.bulkAdd(commit.tags.map((t) => tagSchema.parse(t)));
-    await db.rules.bulkAdd(commit.rules.map((r) => ruleSchema.parse(r)));
+    await db.operations.bulkDelete([...(commit.settledIds ?? [])]);
     await db.operations.bulkAdd(operations);
-    if (commit.openingBalance) {
-      const account = await db.accounts.get(commit.openingBalance.accountId);
-      if (account) {
-        await db.accounts.put(
-          accountSchema.parse({
-            ...account,
-            openingBalanceMinor: commit.openingBalance.amountMinor,
-            updatedAt: stamp,
-          }),
-        );
-      }
-    }
     await db.importBatches.add(batch);
   });
   return { batch, backupId: backup.id };
@@ -155,6 +137,12 @@ export async function undoImport(batchId: string, appVersion: string): Promise<v
     return;
   }
   await createBackup('undoImport', appVersion);
+  // Charges paid by a line of this import become charges to pay again.
+  const settled = await db.operations
+    .where('importBatchId')
+    .equals(batchId)
+    .filter((o) => o.recurrenceId !== null)
+    .toArray();
   await db.transaction('rw', db.operations, db.categories, db.importBatches, async () => {
     await db.operations.where('importBatchId').equals(batchId).delete();
     for (const id of batch.createdCategoryIds) {
@@ -164,4 +152,7 @@ export async function undoImport(batchId: string, appVersion: string): Promise<v
     }
     await db.importBatches.put({ ...batch, undoneAt: nowIso() });
   });
+  for (const op of settled) {
+    if (op.recurrenceId) await restorePeriod(op.recurrenceId, op.period);
+  }
 }

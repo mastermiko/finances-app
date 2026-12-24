@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from 'react';
 import type { Category } from '@/domain/model';
 import { T } from '@/i18n';
-import { Button, CategoryIcon } from '@/ui';
+import { Button, ColorSwatch } from '@/ui';
 import styles from './CategoryPicker.module.css';
 
 /**
- * Category grid as a native radio group: arrow keys move between categories,
+ * Categories as a native radio group: arrow keys move between categories,
  * the most recently used ones come first.
  */
 export function CategoryPicker({
@@ -57,9 +57,9 @@ export function CategoryPicker({
                 onChange={() => onChange(c.id)}
               />
               <span className={styles.tileBody}>
-                <CategoryIcon icon={c.icon} color={c.color} size="sm" />
+                <ColorSwatch color={c.color} />
                 <span>
-                  {parent ? <span className={styles.parent}>{parent.name}</span> : null}
+                  {parent ? <span className={styles.parent}>{parent.name} </span> : null}
                   {c.name}
                 </span>
               </span>

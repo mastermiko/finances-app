@@ -7,7 +7,7 @@ import { useFormat } from '@/i18n/format';
 import { Button, Checkbox, Dialog, Field, Select, TextInput } from '@/ui';
 import { useAppData } from '../shared/app-data';
 import styles from './FiltersDialog.module.css';
-import { joinList, splitList, type OperationsSearch } from './search';
+import { joinList, PRESETS, splitList, type OperationsSearch, type Preset } from './search';
 
 export function FiltersDialog({
   open,
@@ -63,6 +63,7 @@ export function FiltersDialog({
                 min: '',
                 max: '',
                 undated: false,
+                preset: 'month',
                 from: '',
                 to: '',
               })
@@ -82,13 +83,18 @@ export function FiltersDialog({
                 min: parseAmount(state.min),
                 max: parseAmount(state.max),
                 undated: state.undated || undefined,
-                ...(state.from || state.to
+                ...(state.preset === 'custom'
                   ? {
                       preset: 'custom' as const,
                       from: state.from || undefined,
                       to: state.to || undefined,
                     }
-                  : {}),
+                  : state.preset === 'month'
+                    ? // Already on a month: stay on it.
+                      (search.preset ?? 'month') === 'month'
+                      ? {}
+                      : { preset: undefined, from: undefined, to: undefined }
+                    : { preset: state.preset, from: undefined, to: undefined }),
               });
               onClose();
             }}
@@ -103,34 +109,47 @@ export function FiltersDialog({
           <legend>
             <T id="filters.period" />
           </legend>
-          <div className={styles.row}>
-            <Field label={<T id="filters.from" />}>
-              <Select
-                value={state.from}
-                onChange={(e) => setState((s) => ({ ...s, from: e.target.value }))}
-              >
-                <option value="">{t('filters.any')}</option>
-                {periods.map((p) => (
-                  <option key={p} value={p}>
-                    {fmt.period(p)}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label={<T id="filters.to" />}>
-              <Select
-                value={state.to}
-                onChange={(e) => setState((s) => ({ ...s, to: e.target.value }))}
-              >
-                <option value="">{t('filters.any')}</option>
-                {periods.map((p) => (
-                  <option key={p} value={p}>
-                    {fmt.period(p)}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          </div>
+          <Select
+            aria-label={t('filters.period')}
+            value={state.preset}
+            onChange={(e) => setState((s) => ({ ...s, preset: e.target.value as Preset }))}
+          >
+            {PRESETS.map((p) => (
+              <option key={p} value={p}>
+                {t(`operations.preset.${p}`)}
+              </option>
+            ))}
+          </Select>
+          {state.preset === 'custom' ? (
+            <div className={styles.row}>
+              <Field label={<T id="filters.from" />}>
+                <Select
+                  value={state.from}
+                  onChange={(e) => setState((s) => ({ ...s, from: e.target.value }))}
+                >
+                  <option value="">{t('filters.any')}</option>
+                  {periods.map((p) => (
+                    <option key={p} value={p}>
+                      {fmt.period(p)}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label={<T id="filters.to" />}>
+                <Select
+                  value={state.to}
+                  onChange={(e) => setState((s) => ({ ...s, to: e.target.value }))}
+                >
+                  <option value="">{t('filters.any')}</option>
+                  {periods.map((p) => (
+                    <option key={p} value={p}>
+                      {fmt.period(p)}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+          ) : null}
           <Checkbox
             label={<T id="filters.undatedOnly" />}
             checked={state.undated}
@@ -251,7 +270,21 @@ export function FiltersDialog({
   );
 }
 
-function fromSearch(search: OperationsSearch, amount: (minor: number) => string) {
+interface FilterState {
+  readonly cat: string[];
+  readonly acc: string[];
+  readonly kind: string[];
+  readonly status: string[];
+  readonly tag: string[];
+  readonly min: string;
+  readonly max: string;
+  readonly undated: boolean;
+  readonly preset: Preset;
+  readonly from: string;
+  readonly to: string;
+}
+
+function fromSearch(search: OperationsSearch, amount: (minor: number) => string): FilterState {
   return {
     cat: splitList(search.cat),
     acc: splitList(search.acc),
@@ -261,6 +294,7 @@ function fromSearch(search: OperationsSearch, amount: (minor: number) => string)
     min: search.min !== undefined ? amount(search.min) : '',
     max: search.max !== undefined ? amount(search.max) : '',
     undated: search.undated ?? false,
+    preset: search.preset ?? (search.from || search.to ? 'custom' : 'month'),
     from: search.preset === 'custom' ? (search.from ?? '') : '',
     to: search.preset === 'custom' ? (search.to ?? '') : '',
   };

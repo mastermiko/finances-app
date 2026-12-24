@@ -32,6 +32,7 @@ if (!HTMLDialogElement.prototype.showModal) {
 
 Object.defineProperty(window, 'matchMedia', {
   configurable: true,
+  writable: true,
   value: (query: string) => ({
     matches: query.includes('min-width: 1024px')
       ? Boolean((window as unknown as { __wide?: boolean }).__wide)

@@ -18,7 +18,36 @@ export interface Migration {
   readonly migrate: (data: RawData) => RawData;
 }
 
-export const MIGRATIONS: readonly Migration[] = [];
+const list = (value: unknown): readonly RawData[] =>
+  Array.isArray(value) ? (value as RawData[]) : [];
+
+/**
+ * 1 → 2, fixed charges. New fields only, with values that keep what people see:
+ * envelopes stay displayed for those who had some, the carried-over balance stays in
+ * the main figure for those who saw it, and existing recurrences are never settled
+ * by themselves.
+ */
+function toFixedCharges(data: RawData): RawData {
+  const hasBudgets = list(data.budgets).length > 0;
+  return {
+    ...data,
+    recurrences: list(data.recurrences).map((r) => ({
+      ...r,
+      variableAmount: false,
+      skippedPeriods: [],
+      settleAtPeriodEnd: false,
+    })),
+    settings: {
+      ...(data.settings as RawData),
+      showCaps: hasBudgets,
+      carryOver: !hasBudgets && list(data.operations).length > 0,
+    },
+  };
+}
+
+export const MIGRATIONS: readonly Migration[] = [
+  { from: 1, to: 2, description: 'fixed charges', migrate: toFixedCharges },
+];
 
 export class MigrationError extends Error {
   constructor(
@@ -85,10 +114,7 @@ export interface MigrationPlan {
   readonly operationCount: number;
 }
 
-const rows = (data: RawData, table: SnapshotTable): readonly RawData[] => {
-  const value = data[table];
-  return Array.isArray(value) ? (value as RawData[]) : [];
-};
+const rows = (data: RawData, table: SnapshotTable): readonly RawData[] => list(data[table]);
 
 /**
  * Computes what a migration changes in the local database, record by record.

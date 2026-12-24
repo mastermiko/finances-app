@@ -1,18 +1,18 @@
 import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
-import { Link, useParams } from '@tanstack/react-router';
+import { Link, Navigate, useParams } from '@tanstack/react-router';
 import {
   Archive,
   ArrowLeft,
   BookOpen,
   DatabaseBackup,
   FileDown,
+  Gauge,
   Goal,
   HardDrive,
   Info,
   Landmark,
   Layers,
   ListFilter,
-  Repeat,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
@@ -26,79 +26,38 @@ import { PageHeader } from '@/app/Layout';
 import { useMediaQuery, WIDE_QUERY } from '../shared/hooks';
 import styles from './SettingsPage.module.css';
 
-export const SECTIONS = [
-  'general',
-  'categories',
-  'accounts',
-  'tags',
-  'rules',
-  'labels',
-  'recurrences',
-  'goals',
-  'data',
-  'backups',
-  'trash',
-  'storage',
-  'privacy',
-  'help',
-  'about',
-  'danger',
+/** Four groups, so that a dozen entries stay easy to scan. */
+const GROUPS = [
+  { id: 'display', sections: ['general'] },
+  {
+    id: 'organise',
+    sections: ['categories', 'accounts', 'caps', 'goals', 'tags', 'rules', 'labels'],
+  },
+  { id: 'data', sections: ['data', 'backups', 'trash', 'storage', 'danger'] },
+  { id: 'help', sections: ['help', 'privacy', 'about'] },
 ] as const;
-export type SectionId = (typeof SECTIONS)[number];
+export type SectionId = (typeof GROUPS)[number]['sections'][number];
+export const SECTIONS: readonly SectionId[] = GROUPS.flatMap(
+  (g): readonly SectionId[] => g.sections,
+);
 
-const META: Record<SectionId, { icon: LucideIcon; title: MessageId; description: MessageId }> = {
-  general: {
-    icon: SlidersHorizontal,
-    title: 'settings.general',
-    description: 'settings.general.description',
-  },
-  categories: {
-    icon: Layers,
-    title: 'settings.categories',
-    description: 'settings.categories.description',
-  },
-  accounts: {
-    icon: Landmark,
-    title: 'settings.accounts',
-    description: 'settings.accounts.description',
-  },
-  tags: { icon: Tags, title: 'settings.tags', description: 'settings.tags.description' },
-  rules: { icon: ListFilter, title: 'settings.rules', description: 'settings.rules.description' },
-  labels: {
-    icon: SpellCheck,
-    title: 'settings.labels',
-    description: 'settings.labels.description',
-  },
-  recurrences: {
-    icon: Repeat,
-    title: 'settings.recurrences',
-    description: 'settings.recurrences.description',
-  },
-  goals: { icon: Goal, title: 'settings.goals', description: 'settings.goals.description' },
-  data: { icon: FileDown, title: 'settings.data', description: 'settings.data.description' },
-  backups: {
-    icon: DatabaseBackup,
-    title: 'settings.backups',
-    description: 'settings.backups.description',
-  },
-  trash: { icon: Archive, title: 'settings.trash', description: 'settings.trash.description' },
-  storage: {
-    icon: HardDrive,
-    title: 'settings.storage',
-    description: 'settings.storage.description',
-  },
-  privacy: {
-    icon: ShieldCheck,
-    title: 'settings.privacy',
-    description: 'settings.privacy.description',
-  },
-  help: { icon: BookOpen, title: 'settings.help', description: 'settings.help.description' },
-  about: { icon: Info, title: 'settings.about', description: 'settings.about.description' },
-  danger: {
-    icon: ShieldAlert,
-    title: 'settings.danger',
-    description: 'settings.danger.description',
-  },
+const META: Record<SectionId, { icon: LucideIcon; title: MessageId }> = {
+  general: { icon: SlidersHorizontal, title: 'settings.general' },
+  categories: { icon: Layers, title: 'settings.categories' },
+  accounts: { icon: Landmark, title: 'settings.accounts' },
+  caps: { icon: Gauge, title: 'caps.title' },
+  goals: { icon: Goal, title: 'settings.goals' },
+  tags: { icon: Tags, title: 'settings.tags' },
+  rules: { icon: ListFilter, title: 'settings.rules' },
+  labels: { icon: SpellCheck, title: 'settings.labels' },
+  data: { icon: FileDown, title: 'settings.data' },
+  backups: { icon: DatabaseBackup, title: 'settings.backups' },
+  trash: { icon: Archive, title: 'settings.trash' },
+  storage: { icon: HardDrive, title: 'settings.storage' },
+  danger: { icon: ShieldAlert, title: 'settings.danger' },
+  help: { icon: BookOpen, title: 'settings.help' },
+  privacy: { icon: ShieldCheck, title: 'settings.privacy' },
+  about: { icon: Info, title: 'settings.about' },
 };
 
 const lazySection = (loader: () => Promise<{ default: ComponentType }>): ComponentType =>
@@ -111,7 +70,7 @@ const COMPONENTS: Record<SectionId, ComponentType> = {
   tags: lazySection(() => import('./TagsSettings')),
   rules: lazySection(() => import('./RulesSettings')),
   labels: lazySection(() => import('./LabelsSettings')),
-  recurrences: lazySection(() => import('./RecurrencesSettings')),
+  caps: lazySection(() => import('./CapsSettings')),
   goals: lazySection(() => import('./GoalsSettings')),
   data: lazySection(() => import('./DataSettings')),
   backups: lazySection(() => import('./BackupsSettings')),
@@ -134,6 +93,8 @@ export function SettingsIndexPage(): ReactNode {
 
 export function SettingsSectionPage(): ReactNode {
   const { section } = useParams({ from: '/settings/$section' });
+  // Address of version 1: recurrences are now the fixed charges.
+  if (section === 'recurrences') return <Navigate to="/charges" replace />;
   return <SettingsLayout section={isSection(section) ? section : 'general'} />;
 }
 
@@ -147,33 +108,33 @@ function SettingsLayout({ section }: { section: SectionId | null }): ReactNode {
       {showList ? (
         <nav aria-label={t('settings.title')} className={styles.nav}>
           {!section || wide ? <PageHeader title={<T id="settings.title" />} /> : null}
-          <ul className={styles.list} role="list">
-            {SECTIONS.map((id) => {
-              const { icon: Icon, title, description } = META[id];
-              return (
-                <li key={id}>
-                  <Link
-                    to="/settings/$section"
-                    params={{ section: id }}
-                    className={[styles.item, id === 'danger' ? styles.danger : ''].join(' ')}
-                    aria-current={id === section ? 'page' : undefined}
-                  >
-                    <Icon aria-hidden="true" />
-                    <span>
-                      <span className={styles.itemTitle}>
-                        <T id={title} />
-                      </span>
-                      {!wide ? (
-                        <span className={styles.itemDescription}>
-                          <T id={description} />
+          {GROUPS.map((group) => (
+            <section key={group.id} className={styles.group}>
+              <h2>
+                <T id={`settings.group.${group.id}`} />
+              </h2>
+              <ul className={styles.list} role="list">
+                {group.sections.map((id) => {
+                  const { icon: Icon, title } = META[id];
+                  return (
+                    <li key={id}>
+                      <Link
+                        to="/settings/$section"
+                        params={{ section: id }}
+                        className={[styles.item, id === 'danger' ? styles.danger : ''].join(' ')}
+                        aria-current={id === section ? 'page' : undefined}
+                      >
+                        <Icon aria-hidden="true" />
+                        <span className={styles.itemTitle}>
+                          <T id={title} />
                         </span>
-                      ) : null}
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
         </nav>
       ) : null}
       {section && Component ? (

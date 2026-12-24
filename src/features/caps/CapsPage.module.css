@@ -1,7 +1,16 @@
+.title {
+  font-size: var(--font-size-lg);
+}
+
 .intro {
-  margin-bottom: var(--space-5);
+  margin-bottom: var(--space-4);
   color: var(--color-ink-secondary);
   max-width: 70ch;
+}
+
+.global {
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--color-line);
 }
 
 .list {
@@ -48,7 +57,6 @@
 .input {
   text-align: right;
   padding-right: var(--space-8) !important;
-  font-variant-numeric: tabular-nums;
 }
 
 .currency {
@@ -67,18 +75,11 @@
   gap: var(--space-2);
   font-size: var(--font-size-sm);
   color: var(--color-ink-secondary);
-  font-variant-numeric: tabular-nums;
 }
 
 .remaining {
   color: var(--color-ink);
   font-weight: var(--weight-semibold);
-}
-
-.total {
-  font-size: var(--font-size-sm);
-  color: var(--color-ink-secondary);
-  font-variant-numeric: tabular-nums;
 }
 
 .error {

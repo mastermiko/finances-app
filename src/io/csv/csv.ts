@@ -11,7 +11,7 @@ import { currencyExponent } from '@/domain/money/money';
 import type { Operation } from '@/domain/model';
 import { CSV_COLUMNS, frenchDecimal, operationRecords, type TabularContext } from '../tabular';
 import { escapeFormula } from '../sanitize';
-import type { ImportWarning, IncomingRow, ParsedImport, RejectedRow } from '../import-types';
+import type { IncomingRow, ParsedImport, RejectedRow } from '../import-types';
 
 export const CSV_BOM = '﻿';
 
@@ -219,7 +219,6 @@ export function applyMapping(
 ): ParsedImport {
   const rows: IncomingRow[] = [];
   const rejected: RejectedRow[] = [];
-  const warnings: ImportWarning[] = [];
   table.rows.forEach((cells, index) => {
     const line = index + (mapping.hasHeader ? 2 : 1);
     const source = { row: line };
@@ -279,7 +278,6 @@ export function applyMapping(
     fileHash: meta.fileHash,
     rows,
     rejected,
-    warnings,
     headers: table.headers,
   };
 }
@@ -348,7 +346,6 @@ export function parseOwnCsv(
     fileHash: meta.fileHash,
     rows,
     rejected,
-    warnings: [],
     headers: table.headers,
   };
 }
