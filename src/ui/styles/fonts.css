@@ -10,11 +10,11 @@
   src: url('@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2') format('woff2');
 }
 
+/* Bold only, French and English characters: made by scripts/subset-fonts.py. */
 @font-face {
-  font-family: 'Bricolage Grotesque Variable';
+  font-family: 'Bricolage Grotesque Bold';
   font-style: normal;
   font-display: swap;
-  font-weight: 200 800;
-  src: url('@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2')
-    format('woff2');
+  font-weight: 700;
+  src: url('../fonts/bricolage-grotesque-bold.woff2') format('woff2');
 }

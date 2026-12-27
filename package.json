@@ -1,6 +1,6 @@
 {
   "name": "finances-app",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "private": true,
   "description": "Application local-first de gestion de finances personnelles (PWA, sans compte ni serveur).",
   "license": "MIT",

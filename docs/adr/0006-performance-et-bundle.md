@@ -45,4 +45,4 @@ Lighthouse (mobile simulé : 4G lente, processeur ×4, premier lancement, naviga
 ## Conséquences
 
 - La première saisie peut attendre le chargement du formulaire si elle a lieu dans la seconde qui suit l’ouverture (fichiers servis par le service worker : quelques millisecondes).
-- Marge sur le premier écran : 0,1 s. Pistes pour l’augmenter : police des titres réduite aux caractères utilisés (≈ 0,1 s), messages ICU précompilés (supprime l’analyseur ICU, ≈ 15 kB gzip, et l’analyse à l’exécution), catalogue découpé par écran, CSS critique en ligne (nécessite une empreinte dans la CSP).
+- Version 2.0.2 : police des titres réduite à la graisse et aux caractères utilisés (`scripts/subset-fonts.py`), premier écran à 2,8 s, soit 0,2 s de marge. Autres pistes : messages ICU précompilés (supprime l’analyseur ICU, ≈ 15 kB gzip, et l’analyse à l’exécution), catalogue découpé par écran, CSS critique en ligne (nécessite une empreinte dans la CSP).

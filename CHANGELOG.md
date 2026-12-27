@@ -2,6 +2,12 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions : [SemVer](https://semver.org/lang/fr/). Les entrées suivantes sont générées par Changesets.
 
+## 2.0.2 — 2026-12-27
+
+### Modifié
+
+- Premier écran affiché 0,15 s plus tôt sur un téléphone en 4G lente : la police des titres passe de 41 à 18 kB, sans changement d’apparence.
+
 ## 2.0.1 — 2026-12-27
 
 ### Corrigé
