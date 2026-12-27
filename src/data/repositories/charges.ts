@@ -11,12 +11,13 @@ import {
   type Period,
 } from '@/domain/common/civil-date';
 import { uuidv7 } from '@/domain/common/uuid';
-import type { ChargeSuggestion } from '@/domain/charges/charges';
+import { pickOneOff, type ChargeSuggestion } from '@/domain/charges/charges';
 import type { Operation, Recurrence } from '@/domain/model';
 import {
   formatRRule,
   generateOccurrences,
   nextOccurrenceAfter,
+  occurrencesBetween,
   parseRRule,
   presetRule,
 } from '@/domain/recurrences/recurrences';
@@ -126,12 +127,82 @@ export async function saveRecurrence(draft: RecurrenceDraft): Promise<Recurrence
   });
 }
 
-/** Deletes a charge. What was already paid stays in the history. */
-export async function deleteRecurrence(id: string, deletePlanned: boolean): Promise<void> {
+/**
+ * Creates a charge, and makes it take over what was already entered by hand for it, from
+ * its first month on: nothing is counted twice. `operationId` is the line it is made from.
+ */
+export async function createCharge(
+  draft: Omit<RecurrenceDraft, 'id'>,
+  operationId?: string,
+): Promise<Recurrence> {
+  const { budgetMonthStartDay } = await requireSettings();
+  const db = getDb();
+  const rec = await saveRecurrence(draft);
+  const parsed = parseRRule(rec.rule);
+
+  const keyOf = (op: Operation): string => {
+    if (rec.undated || !parsed.ok) return op.period;
+    const { start, end } = periodBounds(op.period, budgetMonthStartDay);
+    const dates = occurrencesBetween(parsed.rule, rec.dtstart, start, end, 40);
+    const near = (d: CivilDate): number => (op.date === null ? 0 : Math.abs(diffDays(d, op.date)));
+    return [...dates].sort((a, b) => near(a) - near(b))[0] ?? op.period;
+  };
+
+  await db.transaction('rw', db.recurrences, db.operations, async () => {
+    const known = new Set(await db.recurrences.toCollection().primaryKeys());
+    const isFree = (op: Operation): boolean =>
+      op.deletedAt === null &&
+      op.kind !== 'transfer' &&
+      (op.recurrenceId === null || !known.has(op.recurrenceId));
+    const chosen = operationId === undefined ? undefined : await db.operations.get(operationId);
+    const taken = new Map<Period, Operation>();
+    if (chosen && isFree(chosen)) taken.set(chosen.period, chosen);
+    const entered = await db.operations
+      .where('period')
+      .aboveOrEqual(periodOfDate(rec.dtstart, budgetMonthStartDay))
+      .filter(isFree)
+      .toArray();
+    for (const period of new Set(entered.map((o) => o.period))) {
+      if (taken.has(period)) continue;
+      const found = pickOneOff(
+        entered.filter((o) => o.period === period),
+        rec.template,
+      );
+      if (found) taken.set(period, found);
+    }
+    const stamp = nowIso();
+    await db.operations.bulkPut(
+      [...taken.values()].map((op) => ({
+        ...op,
+        // Not paid yet: the amount just given is the right one.
+        amountMinor: unpaid(op) ? rec.template.amountMinor : op.amountMinor,
+        recurrenceId: rec.id,
+        recurrenceKey: keyOf(op),
+        updatedAt: stamp,
+      })),
+    );
+  });
+  await runRecurrences();
+  return rec;
+}
+
+/**
+ * Deletes a charge. What was already paid stays in the history, and so does `keepId`,
+ * the line of a month in which it still counts although it no longer comes back.
+ */
+export async function deleteRecurrence(
+  id: string,
+  deletePlanned: boolean,
+  keepId?: string,
+): Promise<void> {
   const db = getDb();
   await db.transaction('rw', db.recurrences, db.operations, async () => {
     if (deletePlanned) {
-      await db.operations.where('recurrenceId').equals(id).filter(unpaid).delete();
+      await db.operations
+        .where('recurrenceId')
+        .equals(id)
+        .filter((op) => unpaid(op) && op.id !== keepId)
+        .delete();
     }
     await db.recurrences.delete(id);
   });
@@ -361,35 +432,28 @@ export async function restorePeriod(recurrenceId: string, period: Period): Promi
 export async function acceptSuggestion(suggestion: ChargeSuggestion): Promise<Recurrence> {
   const settings = await requireSettings();
   const current = periodOfDate(today(), settings.budgetMonthStartDay);
-  const db = getDb();
-  const rec = await saveRecurrence({
-    name: suggestion.label,
-    template: {
-      accountId: suggestion.accountId,
-      toAccountId: null,
-      amountMinor: suggestion.amountMinor,
-      currency: settings.currency,
-      kind: suggestion.kind,
-      categoryId: suggestion.categoryId,
-      label: suggestion.label,
-      note: '',
-      tagIds: [],
+  return createCharge(
+    {
+      name: suggestion.label,
+      template: {
+        accountId: suggestion.accountId,
+        toAccountId: null,
+        amountMinor: suggestion.amountMinor,
+        currency: settings.currency,
+        kind: suggestion.kind,
+        categoryId: suggestion.categoryId,
+        label: suggestion.label,
+        note: '',
+        tagIds: [],
+      },
+      rule: formatRRule(presetRule('monthly')),
+      dtstart: periodBounds(current, settings.budgetMonthStartDay).start,
+      undated: true,
+      variableAmount: false,
+      settleAtPeriodEnd: true,
+      autoConfirm: false,
+      active: true,
     },
-    rule: formatRRule(presetRule('monthly')),
-    dtstart: periodBounds(current, settings.budgetMonthStartDay).start,
-    undated: true,
-    variableAmount: false,
-    settleAtPeriodEnd: true,
-    autoConfirm: false,
-    active: true,
-  });
-  if (suggestion.currentOperationId) {
-    await db.operations.update(suggestion.currentOperationId, {
-      recurrenceId: rec.id,
-      recurrenceKey: current,
-      updatedAt: nowIso(),
-    });
-  }
-  await runRecurrences();
-  return rec;
+    suggestion.currentOperationId ?? undefined,
+  );
 }

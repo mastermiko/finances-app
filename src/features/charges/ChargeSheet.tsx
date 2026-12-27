@@ -7,6 +7,7 @@ import { currencyExponent } from '@/domain/money/money';
 import { recentCategoryOrder } from '@/domain/operations/operations';
 import type { OperationKind, Recurrence } from '@/domain/model';
 import {
+  createCharge,
   dateOccurrence,
   deleteRecurrence,
   restorePeriod,
@@ -14,11 +15,12 @@ import {
   saveRecurrence,
   setRecurrenceActive,
   skipPeriod,
+  updateOperation,
 } from '@/data';
 import { T, useT } from '@/i18n';
 import { useFormat } from '@/i18n/format';
 import { Button, Dialog, Field, Segmented, Select, Switch, TextInput, toast } from '@/ui';
-import { reportError } from '../shared/actions';
+import { deleteWithUndo, reportError } from '../shared/actions';
 import { useAppData } from '../shared/app-data';
 import { CategoryPicker } from '../shared/CategoryPicker';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -27,7 +29,7 @@ import styles from './ChargeSheet.module.css';
 
 export interface ChargeRequest {
   readonly recurrence?: Recurrence | null;
-  /** Occurrence of the month being looked at, when editing from the list. */
+  /** Line of the month being looked at, when editing from the list; may be entered by hand. */
   readonly line?: ChargeLine;
   readonly kind?: OperationKind;
   readonly name?: string;
@@ -36,6 +38,8 @@ export interface ChargeRequest {
 
 interface Form {
   readonly kind: OperationKind;
+  /** Off: this line counts for one month only. */
+  readonly repeats: boolean;
   readonly name: string;
   readonly amountText: string;
   readonly categoryId: string | null;
@@ -60,7 +64,8 @@ export function ChargeSheet({
   readonly onClose: () => void;
 }): ReactNode {
   const t = useT();
-  const income = (request?.recurrence?.template.kind ?? request?.kind) === 'income';
+  const income =
+    (request?.recurrence?.template.kind ?? request?.line?.kind ?? request?.kind) === 'income';
   return (
     <Dialog
       open={request !== null}
@@ -68,7 +73,7 @@ export function ChargeSheet({
       size="sheet"
       closeLabel={t('common.close')}
       title={
-        request?.recurrence ? (
+        request?.recurrence || request?.line ? (
           <T id={income ? 'charges.editIncome' : 'charges.edit'} />
         ) : (
           <T id={income ? 'charges.newIncome' : 'charges.new'} />
@@ -77,7 +82,7 @@ export function ChargeSheet({
     >
       {request ? (
         <ChargeForm
-          key={request.recurrence?.id ?? 'new'}
+          key={request.recurrence?.id ?? request.line?.key ?? 'new'}
           request={request}
           period={period}
           onClose={onClose}
@@ -103,13 +108,20 @@ function ChargeForm({
   const formId = useId();
   const rec = request.recurrence ?? null;
   const line = request.line;
-  const monthStart = periodBounds(currentPeriod, settings.budgetMonthStartDay).start;
+  /** Entered by hand for one month. */
+  const oneOff = rec ? null : (line?.operation ?? null);
+  // From the month on screen when it is a coming one, never back in time.
+  const monthStart = periodBounds(
+    period > currentPeriod ? period : currentPeriod,
+    settings.budgetMonthStartDay,
+  ).start;
   const savings = accounts.find((a) => a.type === 'savings' && !a.archived);
   const [form, setForm] = useState<Form>(() => {
     if (rec) {
       const { schedule, until } = scheduleOf(rec.rule);
       return {
         kind: rec.template.kind,
+        repeats: true,
         name: rec.name,
         amountText: fmt.amountInput(rec.template.amountMinor),
         categoryId: rec.template.categoryId,
@@ -125,18 +137,19 @@ function ChargeForm({
       };
     }
     return {
-      kind: request.kind ?? 'expense',
-      name: request.name ?? '',
-      amountText: request.amountText ?? '',
-      categoryId: null,
+      kind: oneOff?.kind ?? request.kind ?? 'expense',
+      repeats: oneOff === null,
+      name: oneOff?.label ?? request.name ?? '',
+      amountText: oneOff ? fmt.amountInput(oneOff.amountMinor) : (request.amountText ?? ''),
+      categoryId: oneOff?.categoryId ?? null,
       variable: false,
       schedule: 'month',
       dated: false,
-      start: monthStart,
+      start: oneOff?.date ?? monthStart,
       until: '',
       autoPay: false,
       settle: true,
-      accountId: data.defaultAccountId,
+      accountId: oneOff?.accountId ?? data.defaultAccountId,
       toAccountId: savings?.id ?? '',
     };
   });
@@ -149,7 +162,9 @@ function ChargeForm({
   const amountOk = amount.ok && amount.minor !== 0;
   const transfer = form.kind === 'transfer';
   const incomeKind = form.kind === 'income';
-  const needsDate = form.dated || form.schedule !== 'month';
+  const needsDate = form.repeats && (form.dated || form.schedule !== 'month');
+  /** Only a line of the month can stay when the charge stops coming back. */
+  const switchable = line?.operation != null && !transfer;
   const errors = {
     name: form.name.trim() === '',
     amount: !amountOk,
@@ -194,22 +209,43 @@ function ChargeForm({
       return;
     }
     const minor = Math.abs(amount.minor);
+    const signed = form.kind === 'expense' ? -minor : minor;
     const name = form.name.trim();
+    /** The line of the month itself: name, amount, category, account. */
+    const patchLine = async (id: string): Promise<void> => {
+      await updateOperation(id, {
+        label: name,
+        amountMinor: signed,
+        accountId: form.accountId,
+        ...(form.categoryId ? { categoryId: form.categoryId } : {}),
+      });
+    };
+    if (!form.repeats) {
+      const id = line?.operation?.id;
+      if (id === undefined) return;
+      void run(
+        async () => {
+          if (rec) await deleteRecurrence(rec.id, true, id);
+          await patchLine(id);
+        },
+        t('charges.saved', { name }),
+      );
+      return;
+    }
     void run(
       async () => {
-        await saveRecurrence({
-          ...(rec ? { id: rec.id } : {}),
+        const draft = {
           name,
           template: {
             accountId: form.accountId,
             toAccountId: transfer ? form.toAccountId : null,
-            amountMinor: form.kind === 'expense' ? -minor : minor,
+            amountMinor: signed,
             currency: settings.currency,
             kind: form.kind,
             categoryId: transfer ? null : form.categoryId,
             label: name,
             note: rec?.template.note ?? '',
-            tagIds: rec?.template.tagIds ?? [],
+            tagIds: rec?.template.tagIds ?? oneOff?.tagIds ?? [],
           },
           rule: ruleOf(form.schedule, form.until, rec?.rule ?? 'FREQ=MONTHLY;INTERVAL=1'),
           dtstart: needsDate ? form.start : rec?.undated ? rec.dtstart : monthStart,
@@ -218,8 +254,14 @@ function ChargeForm({
           settleAtPeriodEnd: form.settle && !form.variable,
           autoConfirm: form.autoPay && form.dated && !form.variable,
           active: rec?.active ?? true,
-        });
-        await runRecurrences();
+        };
+        if (rec) {
+          await saveRecurrence({ id: rec.id, ...draft });
+          await runRecurrences();
+        } else {
+          if (oneOff) await patchLine(oneOff.id);
+          await createCharge(draft, oneOff?.id);
+        }
       },
       rec ? t('charges.saved', { name }) : t('charges.created', { name }),
     );
@@ -235,7 +277,7 @@ function ChargeForm({
         save();
       }}
     >
-      {!rec ? (
+      {!rec && !oneOff ? (
         <Segmented<OperationKind>
           name={`${formId}-kind`}
           legend={t('charges.kind')}
@@ -333,75 +375,98 @@ function ChargeForm({
       ) : null}
 
       <div className={styles.options}>
-        <Switch
-          label={<T id="charges.variableLabel" />}
-          description={<T id="charges.variableHint" />}
-          checked={form.variable}
-          onChange={(variable) => update({ variable })}
-        />
-        <Switch
-          label={<T id="charges.datedLabel" />}
-          description={<T id="charges.datedHint" />}
-          checked={form.dated}
-          onChange={(dated) => update({ dated })}
-        />
-        <div className={styles.pair}>
-          <Field label={<T id="charges.schedule" />}>
-            <Select
-              value={form.schedule}
-              onChange={(e) => update({ schedule: e.target.value as Schedule | 'custom' })}
-            >
-              {SCHEDULE_KEYS.map((k) => (
-                <option key={k} value={k}>
-                  {t(`charges.schedule.${k}`)}
-                </option>
-              ))}
-              {form.schedule === 'custom' ? (
-                <option value="custom">{t('charges.schedule.custom')}</option>
-              ) : null}
-            </Select>
-          </Field>
-          {needsDate ? (
-            <Field
-              id={`${formId}-start`}
-              label={<T id="charges.start" />}
-              error={tried && errors.start ? <T id="entry.error.date" /> : undefined}
-            >
-              <TextInput
-                type="date"
-                value={form.start}
-                onChange={(e) => update({ start: e.target.value })}
-              />
-            </Field>
-          ) : null}
-          {form.schedule !== 'custom' ? (
-            <Field label={<T id="charges.until" />} optionalLabel={<T id="common.optional" />}>
-              <TextInput
-                type="date"
-                value={form.until}
-                onChange={(e) => update({ until: e.target.value })}
-              />
-            </Field>
-          ) : null}
-        </div>
-        {form.dated && !form.variable ? (
+        {switchable ? (
           <Switch
-            label={<T id={incomeKind ? 'charges.autoReceive' : 'charges.autoPay'} />}
-            checked={form.autoPay}
-            onChange={(autoPay) => update({ autoPay })}
+            label={
+              <T id={form.schedule === 'month' ? 'charges.repeats' : 'charges.repeatsOther'} />
+            }
+            {...(form.repeats
+              ? {}
+              : {
+                  description: (
+                    <T
+                      id={rec ? 'charges.repeatsStop' : 'charges.repeatsOff'}
+                      values={{ month: fmt.period(period) }}
+                    />
+                  ),
+                })}
+            checked={form.repeats}
+            onChange={(repeats) => update({ repeats })}
           />
         ) : null}
-        {!form.variable ? (
-          <Switch
-            label={<T id={incomeKind ? 'charges.settleIncome' : 'charges.settle'} />}
-            description={<T id="charges.settleHint" />}
-            checked={form.settle}
-            onChange={(settle) => update({ settle })}
-          />
+        {form.repeats ? (
+          <>
+            <Switch
+              label={<T id="charges.variableLabel" />}
+              description={<T id="charges.variableHint" />}
+              checked={form.variable}
+              onChange={(variable) => update({ variable })}
+            />
+            <Switch
+              label={<T id="charges.datedLabel" />}
+              description={<T id="charges.datedHint" />}
+              checked={form.dated}
+              onChange={(dated) => update({ dated })}
+            />
+            <div className={styles.pair}>
+              <Field label={<T id="charges.schedule" />}>
+                <Select
+                  value={form.schedule}
+                  onChange={(e) => update({ schedule: e.target.value as Schedule | 'custom' })}
+                >
+                  {SCHEDULE_KEYS.map((k) => (
+                    <option key={k} value={k}>
+                      {t(`charges.schedule.${k}`)}
+                    </option>
+                  ))}
+                  {form.schedule === 'custom' ? (
+                    <option value="custom">{t('charges.schedule.custom')}</option>
+                  ) : null}
+                </Select>
+              </Field>
+              {needsDate ? (
+                <Field
+                  id={`${formId}-start`}
+                  label={<T id="charges.start" />}
+                  error={tried && errors.start ? <T id="entry.error.date" /> : undefined}
+                >
+                  <TextInput
+                    type="date"
+                    value={form.start}
+                    onChange={(e) => update({ start: e.target.value })}
+                  />
+                </Field>
+              ) : null}
+              {form.schedule !== 'custom' ? (
+                <Field label={<T id="charges.until" />} optionalLabel={<T id="common.optional" />}>
+                  <TextInput
+                    type="date"
+                    value={form.until}
+                    onChange={(e) => update({ until: e.target.value })}
+                  />
+                </Field>
+              ) : null}
+            </div>
+            {form.dated && !form.variable ? (
+              <Switch
+                label={<T id={incomeKind ? 'charges.autoReceive' : 'charges.autoPay'} />}
+                checked={form.autoPay}
+                onChange={(autoPay) => update({ autoPay })}
+              />
+            ) : null}
+            {!form.variable ? (
+              <Switch
+                label={<T id={incomeKind ? 'charges.settleIncome' : 'charges.settle'} />}
+                description={<T id="charges.settleHint" />}
+                checked={form.settle}
+                onChange={(settle) => update({ settle })}
+              />
+            ) : null}
+          </>
         ) : null}
       </div>
 
-      {rec && line ? (
+      {rec && line && form.repeats ? (
         <fieldset className={styles.month}>
           <legend>{fmt.period(period)}</legend>
           {line.operation && line.state === 'paid' ? (
@@ -441,7 +506,20 @@ function ChargeForm({
         </fieldset>
       ) : null}
 
-      {rec ? (
+      {oneOff && !form.repeats ? (
+        <div className={styles.secondary}>
+          <Button
+            variant="ghost"
+            icon={<Trash2 />}
+            disabled={saving}
+            onClick={() => void run(() => deleteWithUndo([oneOff.id], t))}
+          >
+            <T id="common.delete" />
+          </Button>
+        </div>
+      ) : null}
+
+      {rec && form.repeats ? (
         <div className={styles.secondary}>
           <Button
             variant="ghost"

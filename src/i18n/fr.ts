@@ -316,6 +316,7 @@ export const fr = {
   'charges.onDay': 'le {day}',
   'charges.variable': 'montant variable',
   'charges.skipped': 'ignorée ce mois-ci',
+  'charges.onlyThisMonth': 'ce mois-ci seulement',
   'charges.paidToast': '« {name} » payée',
   'charges.received': '« {name} » reçu',
   'charges.addToday': 'Dater d’aujourd’hui',
@@ -340,6 +341,11 @@ export const fr = {
   'charges.datedLabel': 'Prévoir une date',
   'charges.datedHint': 'Facultatif : la charge compte dès le début du mois, avec ou sans date.',
   'charges.schedule': 'Revient',
+  'charges.repeats': 'Revient chaque mois',
+  'charges.repeatsOther': 'Revient régulièrement',
+  'charges.repeatsOff': '{month} seulement.',
+  'charges.repeatsStop':
+    '{month} seulement. Elle ne reviendra plus ; les mois déjà payés restent dans l’historique.',
   'charges.schedule.month': 'chaque mois',
   'charges.schedule.month2': 'tous les 2 mois',
   'charges.schedule.month3': 'tous les 3 mois',
@@ -950,6 +956,8 @@ export const fr = {
     'Les charges comptent dès le début du mois. Le reste à dépenser est donc juste, même si vous ne cochez rien.',
   'help.charges.4':
     'Si vous saisissez ou importez une dépense qui ressemble à une charge à payer, l’application propose de la cocher au lieu de compter deux fois.',
+  'help.charges.5':
+    '« Ce mois-ci seulement » signale une ligne saisie à la main : elle ne reviendra pas. Pour en faire une charge fixe, touchez « Modifier », ouvrez-la et activez « Revient chaque mois ».',
   'help.entry.title': 'Saisir',
   'help.entry.1':
     'Le bouton « Ajouter » (ou la touche N) ouvre la saisie. Le montant vient en premier ; tapez un calcul si besoin : 12,5+3, 6x15, -(10+5,3).',

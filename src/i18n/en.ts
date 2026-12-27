@@ -303,6 +303,7 @@ export const en: Record<MessageId, string> = {
   'charges.onDay': 'on day {day}',
   'charges.variable': 'variable amount',
   'charges.skipped': 'skipped this month',
+  'charges.onlyThisMonth': 'this month only',
   'charges.paidToast': '“{name}” paid',
   'charges.received': '“{name}” received',
   'charges.addToday': 'Date it today',
@@ -328,6 +329,11 @@ export const en: Record<MessageId, string> = {
   'charges.datedHint':
     'Optional: the charge counts from the start of the month, with or without a date.',
   'charges.schedule': 'Comes back',
+  'charges.repeats': 'Comes back every month',
+  'charges.repeatsOther': 'Comes back regularly',
+  'charges.repeatsOff': '{month} only.',
+  'charges.repeatsStop':
+    '{month} only. It will not come back; the months already paid stay in the history.',
   'charges.schedule.month': 'every month',
   'charges.schedule.month2': 'every 2 months',
   'charges.schedule.month3': 'every 3 months',
@@ -898,6 +904,8 @@ export const en: Record<MessageId, string> = {
     'Charges count from the start of the month. What is left to spend is therefore right, even if you tick nothing.',
   'help.charges.4':
     'If you enter or import an expense that looks like a charge to pay, the app offers to tick it instead of counting it twice.',
+  'help.charges.5':
+    '“This month only” marks a line entered by hand: it will not come back. To make it a fixed charge, tap “Edit”, open it and turn on “Comes back every month”.',
   'help.entry.title': 'Adding',
   'help.entry.1':
     'The “Add” button (or the N key) opens the entry form. The amount comes first; type a calculation if needed: 12.5+3, 6x15, -(10+5.3).',

@@ -5,7 +5,13 @@ import styles from './settings.module.css';
 
 const PARAGRAPHS = {
   start: ['help.start.1', 'help.start.2', 'help.start.3'],
-  charges: ['help.charges.1', 'help.charges.2', 'help.charges.3', 'help.charges.4'],
+  charges: [
+    'help.charges.1',
+    'help.charges.2',
+    'help.charges.3',
+    'help.charges.4',
+    'help.charges.5',
+  ],
   entry: ['help.entry.1', 'help.entry.2', 'help.entry.3', 'help.entry.4'],
   operations: ['help.operations.1', 'help.operations.2', 'help.operations.3'],
   caps: ['help.caps.1', 'help.caps.2'],

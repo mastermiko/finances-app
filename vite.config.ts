@@ -74,7 +74,7 @@ export default defineConfig({
             },
             {
               name: 'core',
-              test: /[\\/]src[\\/](?:domain[\\/](?:common|money)[\\/]|domain[\\/]model[\\/](?:constants|defaults|migrations)\.ts|domain[\\/](?:operations[\\/]operations|recurrences[\\/]recurrences|categories[\\/]categories)\.ts|data[\\/](?:clock|db|queries|schemas-loader)\.ts|data[\\/]repositories[\\/]settings\.ts|ui[\\/]components[\\/]toast-store\.ts|i18n[\\/](?:index\.tsx|fr\.ts|format\.ts))/,
+              test: /[\\/]src[\\/](?:domain[\\/](?:common|money)[\\/]|domain[\\/]model[\\/](?:constants|defaults|migrations)\.ts|domain[\\/](?:operations[\\/]operations|recurrences[\\/]recurrences|charges[\\/]charges|categories[\\/]categories)\.ts|data[\\/](?:clock|db|queries|schemas-loader)\.ts|data[\\/]repositories[\\/]settings\.ts|ui[\\/]components[\\/]toast-store\.ts|i18n[\\/](?:index\.tsx|fr\.ts|format\.ts))/,
               priority: 1,
             },
           ],

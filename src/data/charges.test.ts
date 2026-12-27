@@ -6,8 +6,10 @@ import {
   acceptSuggestion,
   addOperation,
   createAccount,
+  createCharge,
   dateOccurrence,
   deleteBackupDatabase,
+  deleteRecurrence,
   FinancesDb,
   getDb,
   initialize,
@@ -240,5 +242,89 @@ describe('fixed charges', () => {
     expect(suggestCharges(await all(), await queries.recurrences(), '2026-10', new Set())).toEqual(
       [],
     );
+  });
+});
+
+describe('lines entered by hand', () => {
+  const byHand = async (
+    label: string,
+    amountMinor: number,
+    period: string,
+    o: { date?: string; status?: 'planned' | 'cleared' } = {},
+  ) => {
+    const { defaultAccountId } = await requireSettings();
+    const cat = (await getDb().categories.toArray()).find((c) => c.name === 'Logement');
+    return addOperation({
+      accountId: defaultAccountId ?? '',
+      date: o.date ?? null,
+      period,
+      amountMinor,
+      currency: 'EUR',
+      kind: 'expense',
+      categoryId: cat?.id ?? null,
+      label,
+      ...(o.status ? { status: o.status } : {}),
+    });
+  };
+  const live = async () =>
+    (await getDb().operations.toArray())
+      .filter((o) => o.deletedAt === null)
+      .map((o) => [o.period, o.amountMinor, o.status, o.recurrenceId !== null] as const)
+      .sort((a, b) => a[0].localeCompare(b[0]));
+
+  it('become the first occurrence of the charge made from them', async () => {
+    const line = await byHand('Internet', -2500, '2026-10');
+    await createCharge(await draft('Internet', -2500), line.id);
+    expect(await live()).toEqual([
+      ['2026-10', -2500, 'cleared', true],
+      ['2026-11', -2500, 'planned', true],
+    ]);
+    // Launching again does not bring the month back.
+    expect(await runRecurrences()).toBe(0);
+  });
+
+  it('are taken over when a charge of the same name is added', async () => {
+    await byHand('Cantine', -1500, '2026-10');
+    await byHand('cantine', -1200, '2026-11', { status: 'planned' });
+    await createCharge(await draft('Cantine', -1600));
+    expect(await live()).toEqual([
+      // Already paid: what was paid stays. Still to pay: the new amount.
+      ['2026-10', -1500, 'cleared', true],
+      ['2026-11', -1600, 'planned', true],
+    ]);
+  });
+
+  it('of a past month are linked, and this month too', async () => {
+    const september = await byHand('Salle', -3000, '2026-09');
+    await byHand('Salle', -3000, '2026-10');
+    await createCharge(await draft('Salle', -3000), september.id);
+    expect(await live()).toEqual([
+      ['2026-09', -3000, 'cleared', true],
+      ['2026-10', -3000, 'cleared', true],
+      ['2026-11', -3000, 'planned', true],
+    ]);
+  });
+
+  it('with a date match the nearest occurrence of a dated charge', async () => {
+    const line = await byHand('Loyer', -52000, '2026-10', { date: '2026-10-03' });
+    await createCharge(
+      await draft('Loyer', -52000, { undated: false, dtstart: '2026-10-05' }),
+      line.id,
+    );
+    const ops = await getDb().operations.toArray();
+    expect(ops.map((o) => [o.date, o.recurrenceKey]).sort()).toEqual([
+      ['2026-10-03', '2026-10-05'],
+      ['2026-11-05', '2026-11-05'],
+    ]);
+  });
+
+  it('stay for one month when a charge stops coming back', async () => {
+    const rec = await createCharge(await draft('Internet', -2500));
+    const [october] = (await getDb().operations.toArray()).filter((o) => o.period === '2026-10');
+    await deleteRecurrence(rec.id, true, october?.id);
+    expect(await live()).toEqual([['2026-10', -2500, 'planned', true]]);
+    // And can come back again, still without a double.
+    await createCharge(await draft('Internet', -2500), october?.id);
+    expect((await live()).map((o) => o[0])).toEqual(['2026-10', '2026-11']);
   });
 });

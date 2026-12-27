@@ -19,7 +19,8 @@ export async function payLine(line: ChargeLine, t: Translate, amountMinor?: numb
     await payOccurrence(op.id, signed === undefined ? {} : { amountMinor: signed });
     toast(t(op.kind === 'income' ? 'charges.received' : 'charges.paidToast', { name: line.name }), {
       tone: 'success',
-      ...(op.date === null
+      // A line entered by hand leaves the fixed charges once dated: not offered there.
+      ...(op.date === null && op.recurrenceId !== null
         ? {
             action: {
               label: t('charges.addToday'),

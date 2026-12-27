@@ -8,7 +8,7 @@ import { evaluateAmountExpression } from '@/domain/money/expression';
 import { currencyExponent } from '@/domain/money/money';
 import { buildLabelIndex } from '@/domain/operations/operations';
 import { addPeriods, periodBounds } from '@/domain/common/civil-date';
-import { acceptSuggestion, kvSet, queries, runRecurrences, saveRecurrence } from '@/data';
+import { acceptSuggestion, createCharge, kvSet, queries } from '@/data';
 import { T, useT } from '@/i18n';
 import { useFormat } from '@/i18n/format';
 import { Button, Section, TextInput, toast } from '@/ui';
@@ -46,7 +46,7 @@ export function ChargesPage(): ReactNode {
   const late = operations.filter(
     (o) =>
       o.status === 'planned' &&
-      o.recurrenceId !== null &&
+      (o.recurrenceId !== null || o.date === null) &&
       o.period < currentPeriod &&
       (o.kind !== 'transfer' || o.amountMinor < 0),
   );
@@ -117,7 +117,7 @@ export function ChargesPage(): ReactNode {
           editing={editing}
           onEdit={(line) => setRequest({ recurrence: line.recurrence, line })}
         />
-        <QuickAdd onDetails={setRequest} />
+        <QuickAdd period={period} onDetails={setRequest} />
       </div>
 
       {suggestions.length > 0 ? (
@@ -175,8 +175,10 @@ export function ChargesPage(): ReactNode {
  * none, the form opens to choose it.
  */
 function QuickAdd({
+  period,
   onDetails,
 }: {
+  readonly period: string;
   readonly onDetails: (request: ChargeRequest) => void;
 }): ReactNode {
   const t = useT();
@@ -195,7 +197,7 @@ function QuickAdd({
     if (!label || !amount.ok || amount.minor === 0 || category?.kind !== 'expense') {
       onDetails({ kind: 'expense', name: label, amountText });
     } else {
-      await saveRecurrence({
+      await createCharge({
         name: label,
         template: {
           accountId: defaultAccountId,
@@ -209,14 +211,17 @@ function QuickAdd({
           tagIds: [],
         },
         rule: 'FREQ=MONTHLY;INTERVAL=1',
-        dtstart: periodBounds(currentPeriod, settings.budgetMonthStartDay).start,
+        // From the month on screen when it is a coming one, never back in time.
+        dtstart: periodBounds(
+          period > currentPeriod ? period : currentPeriod,
+          settings.budgetMonthStartDay,
+        ).start,
         undated: true,
         variableAmount: false,
         settleAtPeriodEnd: true,
         autoConfirm: false,
         active: true,
       });
-      await runRecurrences();
       toast(t('charges.createdIn', { name: label, category: category.name }), { tone: 'success' });
     }
     setName('');

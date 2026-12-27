@@ -6,6 +6,7 @@ import {
   matchCharge,
   monthCharges,
   monthOverview,
+  pickOneOff,
   spendableAccountIds,
   suggestCharges,
 } from './charges';
@@ -244,5 +245,33 @@ describe('suggestions', () => {
   it('attaches the operation already entered this month', () => {
     const ops = monthly('Musique', [-999, -999, -999, -999]);
     expect(suggestCharges(ops, [], M, new Set())[0]?.currentOperationId).toBe(ops[3]?.id);
+  });
+});
+
+describe('line entered by hand that a new charge takes over', () => {
+  const charge = { label: 'Internet', amountMinor: -3000, kind: 'expense' } as const;
+
+  it('goes by name when undated or still to pay', () => {
+    const undated = op({ label: 'internet ', amountMinor: -2500, date: null });
+    const planned = op({ label: 'Internet', amountMinor: -9000, status: 'planned' });
+    expect(pickOneOff([op({ label: 'Courses' }), undated], charge)).toBe(undated);
+    expect(pickOneOff([planned], charge)).toBe(planned);
+  });
+
+  it('is careful with dated purchases', () => {
+    const bill = op({ label: 'Internet', amountMinor: -3100 });
+    expect(pickOneOff([bill], charge)).toBe(bill);
+    expect(pickOneOff([bill, op({ label: 'Internet', amountMinor: -3000 })], charge)).toBeNull();
+    expect(pickOneOff([op({ label: 'Internet', amountMinor: -9000 })], charge)).toBeNull();
+  });
+
+  it('is never a refund, another kind of line or a transfer', () => {
+    expect(
+      pickOneOff([op({ label: 'Internet', amountMinor: 3000, date: null })], charge),
+    ).toBeNull();
+    expect(pickOneOff([op({ label: '', date: null })], { ...charge, label: '' })).toBeNull();
+    expect(
+      pickOneOff([op({ label: 'Internet', date: null })], { ...charge, kind: 'transfer' }),
+    ).toBeNull();
   });
 });

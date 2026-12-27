@@ -241,6 +241,35 @@ export function monthCharges(
 // ---------------------------------------------------------------------------
 // No double counting
 
+/** Close enough to be the same payment: 15 %, or 2 units for small amounts. */
+const closeAmounts = (a: number, b: number): boolean =>
+  Math.abs(a - b) <= Math.max(200, Math.abs(b) * 0.15);
+
+/**
+ * Line entered by hand that a new charge of the same name takes over, among the
+ * operations of one month. Without a date, or still to pay, the name is enough. With a
+ * date it may be an ordinary purchase: it has to be the only one, for a close amount.
+ */
+export function pickOneOff(
+  ops: readonly Operation[],
+  charge: Pick<Operation, 'label' | 'amountMinor' | 'kind'>,
+): Operation | null {
+  const key = labelKey(charge.label);
+  if (key === '' || charge.kind === 'transfer') return null;
+  const same = ops.filter(
+    (o) =>
+      o.kind === charge.kind &&
+      labelKey(o.label) === key &&
+      Math.sign(o.amountMinor) === Math.sign(charge.amountMinor),
+  );
+  const open = same.find((o) => o.date === null || o.status === 'planned');
+  if (open) return open;
+  const [only] = same;
+  return only && same.length === 1 && closeAmounts(only.amountMinor, charge.amountMinor)
+    ? only
+    : null;
+}
+
 const similarLabels = (a: string, b: string): boolean => {
   const x = labelKey(a);
   const y = labelKey(b);
@@ -287,7 +316,7 @@ export function matchCharge(
     const gap = Math.abs(op.amountMinor - candidate.amountMinor);
     const close = rec?.variableAmount
       ? gap <= Math.abs(op.amountMinor)
-      : gap <= Math.max(200, Math.abs(op.amountMinor) * 0.15);
+      : closeAmounts(candidate.amountMinor, op.amountMinor);
     const sameName =
       similarLabels(op.label, candidate.label) ||
       (rec !== undefined && similarLabels(rec.name, candidate.label));

@@ -41,6 +41,36 @@ test.describe('Charges fixes', () => {
     expect(errors).toEqual([]);
   });
 
+  test('une ligne saisie à la main devient une charge fixe, sans doublon', async ({ page }) => {
+    await openApp(page);
+    await page.keyboard.press('n');
+    const entry = page.getByRole('dialog');
+    await entry.getByRole('textbox', { name: 'Montant', exact: true }).fill('25');
+    await entry.getByRole('combobox', { name: /Libellé/ }).fill('Internet');
+    await entry.getByRole('radio', { name: 'Abonnements' }).check();
+    await entry.getByText('Note, tags et options').click();
+    await entry.getByRole('checkbox', { name: /Sans date/ }).check();
+    await entry.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+
+    await page.goto('#/charges');
+    const list = page.getByRole('list', { name: 'Charges fixes' });
+    await expect(list.getByText('ce mois-ci seulement')).toBeVisible();
+    await page.getByRole('button', { name: 'Modifier' }).click();
+    await list.getByRole('button', { name: /^Internet/ }).click();
+    const sheet = page.getByRole('dialog');
+    const repeats = sheet.getByRole('switch', { name: /Revient chaque mois/ });
+    await repeats.click();
+    await expect(repeats).toBeChecked();
+    await sheet.getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await expect(list.getByText('ce mois-ci seulement')).toHaveCount(0);
+    await expect(list.getByRole('button')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Mois suivant' }).click();
+    await expect(page.getByText('Novembre 2026')).toBeVisible();
+    await expect(list.getByRole('button', { name: /^Internet/ })).toHaveCount(1);
+  });
+
   test('exemples ajoutés puis effacés', async ({ page }) => {
     await openApp(page);
     await page.getByRole('button', { name: 'Essayer avec des exemples' }).click();

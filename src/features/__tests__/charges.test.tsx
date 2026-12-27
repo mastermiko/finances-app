@@ -206,4 +206,108 @@ describe('fixed charges screen', () => {
     await user.click(screen.getByRole('button', { name: 'Voir' }));
     expect(await screen.findByText('Octobre 2026')).toBeInTheDocument();
   });
+
+  /** A line of the month without a date, the way people noted their charges before. */
+  async function byHand(label: string, amountMinor: number, category: string) {
+    const { defaultAccountId } = await requireSettings();
+    const found = (await getDb().categories.toArray()).find((c) => c.name === category);
+    return addOperation({
+      accountId: defaultAccountId ?? '',
+      date: null,
+      period: '2026-10',
+      amountMinor,
+      currency: 'EUR',
+      kind: amountMinor > 0 ? 'income' : 'expense',
+      categoryId: found?.id ?? null,
+      label,
+    });
+  }
+
+  it('opens the same menu for a line entered by hand, which can come back every month', async () => {
+    const user = userEvent.setup();
+    await byHand('Internet', -2500, 'Abonnements');
+    await renderApp('/charges');
+    // Told apart, but ticked and unticked like any other.
+    await screen.findByText('ce mois-ci seulement');
+    await user.click(line(/Internet/));
+    await waitFor(async () => expect(await october()).toMatchObject([{ status: 'planned' }]));
+    await user.click(line(/Internet/));
+    await waitFor(async () => expect(await october()).toMatchObject([{ status: 'cleared' }]));
+
+    await user.click(screen.getByRole('button', { name: 'Modifier' }));
+    await user.click(line(/Internet/));
+    let dialog = await screen.findByRole('dialog', { name: 'Modifier la charge' });
+    expect(within(dialog).getByRole('textbox', { name: 'Nom' })).toHaveValue('Internet');
+    const repeats = within(dialog).getByRole('switch', { name: /Revient chaque mois/ });
+    expect(repeats).not.toBeChecked();
+    expect(within(dialog).getByText('Octobre 2026 seulement.')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('switch', { name: /Montant variable/ })).toBeNull();
+    await user.click(repeats);
+    expect(within(dialog).getByRole('switch', { name: /Montant variable/ })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(async () => expect(await getDb().recurrences.count()).toBe(1));
+    await waitFor(() => expect(screen.queryByText('ce mois-ci seulement')).toBeNull());
+    expect(within(charges()).getAllByRole('button')).toHaveLength(1);
+    expect(await october()).toMatchObject([{ status: 'cleared', amountMinor: -2500 }]);
+
+    // And back: it stays this month, and only this month.
+    await user.click(line(/Internet/));
+    dialog = await screen.findByRole('dialog', { name: 'Modifier la charge' });
+    await user.click(within(dialog).getByRole('switch', { name: /Revient chaque mois/ }));
+    expect(within(dialog).getByText(/Elle ne reviendra plus/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(async () => expect(await getDb().recurrences.count()).toBe(0));
+    expect((await allLiveOperations()).map((o) => o.period)).toEqual(['2026-10']);
+    expect(await screen.findByText('ce mois-ci seulement')).toBeInTheDocument();
+  });
+
+  it('changes and deletes a line entered by hand', async () => {
+    const user = userEvent.setup();
+    await byHand('Salaire', 168800, 'Revenu');
+    await renderApp('/charges');
+    await user.click(await screen.findByRole('button', { name: 'Modifier' }));
+    const income = () => within(screen.getByRole('list', { name: 'Revenus fixes' }));
+    await user.click(income().getByRole('button', { name: /Salaire/ }));
+    let dialog = await screen.findByRole('dialog', { name: 'Modifier le revenu' });
+    const amount = within(dialog).getByRole('textbox', { name: 'Montant' });
+    await user.clear(amount);
+    await user.type(amount, '1700');
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(async () => expect(await october()).toMatchObject([{ amountMinor: 170000 }]));
+    expect(await getDb().recurrences.count()).toBe(0);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await user.click(income().getByRole('button', { name: /Salaire/ }));
+    dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Supprimer' }));
+    await waitFor(async () => expect(await october()).toEqual([]));
+    await user.click(await screen.findByRole('button', { name: 'Annuler' }));
+    await waitFor(async () => expect(await october()).toHaveLength(1));
+  });
+
+  it('takes over the line already there when a charge of the same name is added', async () => {
+    const user = userEvent.setup();
+    await byHand('Cantine', -1500, 'Alimentation');
+    await renderApp('/charges');
+    await user.type(await screen.findByRole('textbox', { name: 'Nom' }), 'cantine');
+    await user.type(screen.getByRole('textbox', { name: 'Montant' }), '15{Enter}');
+    expect(await screen.findByText('« cantine » ajoutée, catégorie Alimentation')).toBeVisible();
+    await waitFor(() => expect(screen.queryByText('ce mois-ci seulement')).toBeNull());
+    expect(within(charges()).getAllByRole('button')).toHaveLength(1);
+    expect(await october()).toHaveLength(1);
+  });
+
+  it('starts a charge in the coming month on screen, not before', async () => {
+    const user = userEvent.setup();
+    await byHand('Cantine', -1500, 'Alimentation');
+    await renderApp('/charges?m=%222026-11%22');
+    await user.type(await screen.findByRole('textbox', { name: 'Nom' }), 'Cantine');
+    await user.type(screen.getByRole('textbox', { name: 'Montant' }), '15{Enter}');
+    await waitFor(async () => expect(await getDb().recurrences.count()).toBe(1));
+    await waitFor(async () =>
+      expect((await allLiveOperations()).map((o) => o.period).sort()).toEqual([
+        '2026-10',
+        '2026-11',
+      ]),
+    );
+  });
 });

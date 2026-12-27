@@ -6,6 +6,7 @@ import { currencyExponent } from '@/domain/money/money';
 import { T, useT } from '@/i18n';
 import { useFormat } from '@/i18n/format';
 import { Button, Dialog, Field, TextInput } from '@/ui';
+import { useAppData } from '../shared/app-data';
 import { useUi } from '../shared/ui-store';
 import { payLine, unpayLine } from './actions';
 import styles from './ChargeList.module.css';
@@ -31,11 +32,10 @@ export function ChargeList({
 
   const press = (line: ChargeLine): void => {
     if (editing || line.state === 'skipped' || line.state === 'upcoming') {
-      if (line.recurrence) onEdit(line);
-      else if (line.operation) openEntry({ editId: line.operation.id });
-    } else if (line.recurrence === null && line.operation && line.state === 'paid') {
-      // Entered by hand without a date: it is an ordinary operation.
-      openEntry({ editId: line.operation.id });
+      // A refund entered by hand cannot come back every month.
+      if (line.recurrence === null && line.operation && line.amountMinor < 0) {
+        openEntry({ editId: line.operation.id });
+      } else onEdit(line);
     } else if (line.state === 'paid') {
       void unpayLine(line, t);
     } else if (line.variable) {
@@ -79,17 +79,24 @@ function ChargeRow({
 }): ReactNode {
   const t = useT();
   const fmt = useFormat();
-  const toggles =
-    !editing && (line.state === 'due' || (line.state === 'paid' && line.recurrence !== null));
+  const { currentPeriod } = useAppData();
+  const toggles = !editing && (line.state === 'due' || line.state === 'paid');
+  // Entered by hand: say so while it matters, not on every line of past months.
+  const once =
+    line.recurrence === null && line.operation !== null && line.operation.period >= currentPeriod;
   const amount = `${line.variable && line.state !== 'paid' ? '≈ ' : ''}${fmt.round(line.amountMinor)}`;
-  const detail =
+  const detail = [
     line.state === 'skipped'
       ? t('charges.skipped')
       : line.date
         ? t('charges.onDay', { day: fmt.day(line.date) })
         : line.variable && line.state !== 'paid'
           ? t('charges.variable')
-          : '';
+          : '',
+    once ? t('charges.onlyThisMonth') : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
   return (
     <button
       type="button"

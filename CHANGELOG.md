@@ -2,6 +2,15 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions : [SemVer](https://semver.org/lang/fr/). Les entrées suivantes sont générées par Changesets.
 
+## 2.0.1 — 2026-12-27
+
+### Corrigé
+
+- Charges fixes : toutes les lignes ouvrent le même menu, avec un interrupteur « Revient chaque mois ». Une ligne saisie à la main devient une charge fixe sans être recopiée, et inversement.
+- Une ligne qui ne reviendra pas porte la mention « ce mois-ci seulement ». Elle se coche et se décoche comme les autres.
+- Ajouter une charge déjà saisie dans le mois reprend la ligne existante au lieu d’en créer une deuxième.
+- Une charge ajoutée depuis un mois à venir commence ce mois-là.
+
 ## 2.0.0 — 2026-12-24
 
 L’écran d’accueil répond à une question : que reste-t-il à dépenser ce mois-ci ? Les données de la version 1 sont reprises telles quelles, sans export préalable.
